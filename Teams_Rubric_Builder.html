@@ -1,0 +1,2220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Teams Rubric Builder & CSV Exporter</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Inter Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            teams: {
+              50: '#f3f3fa',
+              100: '#e5e6f5',
+              200: '#cfd0ec',
+              500: '#6264a7',
+              600: '#464775',
+              700: '#38395e',
+              800: '#2b2c47',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Custom subtle scrollbars for wide rubric grids */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    textarea {
+      field-sizing: content;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 font-sans antialiased min-h-screen flex flex-col">
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" role="status" aria-live="polite" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Confirmation Modal (Replaces native confirm()) -->
+  <div id="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-xl shadow-xl border border-slate-200 max-w-md w-full p-6">
+      <h3 id="confirm-title" class="text-lg font-semibold text-slate-900 mb-2">Confirm Action</h3>
+      <p id="confirm-message" class="text-sm text-slate-600 mb-6">Are you sure you want to proceed?</p>
+      <div class="flex justify-end gap-3">
+        <button id="confirm-cancel" class="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition">Cancel</button>
+        <button id="confirm-ok" class="px-4 py-2 text-sm font-medium text-white bg-red-600 hover:bg-red-700 rounded-lg transition">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pre-export check dialog -->
+  <div id="issues-modal" role="dialog" aria-modal="true" aria-labelledby="issues-title" aria-describedby="issues-intro" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-xl shadow-xl border border-slate-200 max-w-md w-full p-6">
+      <h3 id="issues-title" class="text-lg font-semibold text-slate-900 mb-1">Check before exporting</h3>
+      <p id="issues-intro" class="text-sm text-slate-600 mb-3"></p>
+      <ul id="issues-list" class="list-disc pl-5 space-y-1.5 text-sm text-slate-800 mb-5"></ul>
+      <div class="flex justify-end gap-3">
+        <button id="issues-fix" class="px-4 py-2 text-sm font-semibold text-white bg-teams-600 hover:bg-teams-700 rounded-lg transition">Go back and fix</button>
+        <button id="issues-export" class="px-4 py-2 text-sm font-medium text-amber-900 bg-amber-100 hover:bg-amber-200 border border-amber-300 rounded-lg transition">Export anyway</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Granular Scale Generator Modal (ranges + intervals) -->
+  <div id="scale-modal" role="dialog" aria-modal="true" aria-label="Granular sliding-scale generator" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 hidden items-center justify-center p-4">
+    <div class="bg-white rounded-xl shadow-xl border border-slate-200 max-w-2xl w-full p-6 max-h-[90vh] overflow-y-auto">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="text-lg font-semibold text-slate-900">Granular Sliding-Scale Generator</h3>
+        <button onclick="closeScaleModal()" class="text-slate-400 hover:text-slate-600 p-1 rounded-lg">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <p class="text-sm text-slate-600 mb-4">
+        Build the rating columns from ranges. Each range steps down from its start to its end by the interval you set. Values are percentages of Total Points. Example: 100 to 50 every 5, then 50 to 25 every 10, then 25 to 0 every 25.
+      </p>
+
+      <div class="grid grid-cols-12 gap-2 mb-1 px-0.5">
+        <span class="col-span-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">From %</span>
+        <span class="col-span-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">To %</span>
+        <span class="col-span-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Every %</span>
+        <span class="col-span-3"></span>
+      </div>
+      <div id="scale-range-rows" class="space-y-2 mb-3"></div>
+      <button onclick="addScaleRange()" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-teams-700 bg-white border border-teams-300 hover:bg-teams-50 rounded-lg transition">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+        Add range
+      </button>
+
+      <div class="mt-5 p-3 bg-slate-50 border border-slate-200 rounded-xl">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Preview</span>
+          <span id="scale-preview-count" class="text-xs font-medium text-slate-500"></span>
+        </div>
+        <div id="scale-preview" class="flex flex-wrap gap-1"></div>
+        <p id="scale-error" class="text-xs font-medium text-red-600 mt-2 hidden"></p>
+      </div>
+
+      <div class="flex items-center justify-between gap-3 mt-5">
+        <details class="text-xs text-slate-600">
+          <summary class="cursor-pointer font-medium text-slate-500 hover:text-slate-800">Quick presets</summary>
+          <div class="mt-2 flex flex-wrap gap-2">
+            <button onclick="applyScalePreset('10step')" class="px-2.5 py-1.5 border border-slate-200 hover:border-teams-500 hover:bg-teams-50/50 rounded-lg transition">11 steps (100 to 0 by 10)</button>
+            <button onclick="applyScalePreset('8step')" class="px-2.5 py-1.5 border border-slate-200 hover:border-teams-500 hover:bg-teams-50/50 rounded-lg transition">8-point academic</button>
+            <button onclick="applyScalePreset('5step')" class="px-2.5 py-1.5 border border-slate-200 hover:border-teams-500 hover:bg-teams-50/50 rounded-lg transition">5-point + zero</button>
+            <button onclick="applyScalePreset('4step')" class="px-2.5 py-1.5 border border-slate-200 hover:border-teams-500 hover:bg-teams-50/50 rounded-lg transition">4-point classic</button>
+          </div>
+        </details>
+        <div class="flex items-center gap-2 shrink-0">
+          <button onclick="closeScaleModal()" class="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition">Close</button>
+          <button id="scale-apply-btn" onclick="applyCustomScale()" class="px-4 py-2 text-sm font-semibold text-white bg-teams-600 hover:bg-teams-700 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg transition">Apply scale</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top Navigation Bar -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-teams-600 text-white flex items-center justify-center shadow-xs">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2"/>
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold text-slate-900 tracking-tight">Teams Rubric Builder</h1>
+            <span id="autosave-badge" class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Saved locally</span>
+          </div>
+          <p class="text-xs text-slate-500 hidden sm:block">Fast offline grid editor & Microsoft Teams CSV exporter</p>
+        </div>
+      </div>
+
+      <!-- Primary Toolbar Actions -->
+      <div class="flex flex-wrap items-center gap-2">
+        <button onclick="toggleRawCSVPreview()" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition shadow-2xs" title="Inspect or copy the exact CSV output before downloading">
+          <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"/></svg>
+          <span id="preview-toggle-label">Raw CSV Preview</span>
+        </button>
+
+        <label class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition shadow-2xs" title="Import an existing Teams rubric CSV or JSON backup">
+          <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+          <span>Import CSV / JSON</span>
+          <input type="file" id="import-file-input" accept=".csv,.json" class="hidden" />
+        </label>
+
+        <button onclick="exportJSONBackup()" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition shadow-2xs" title="Save rubric project as JSON">
+          <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4"/></svg>
+          <span class="hidden md:inline">Save Backup</span>
+        </button>
+
+        <button onclick="exportReadableCSV()" class="inline-flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition shadow-2xs" title="Export clean Excel-friendly table">
+          <svg class="w-4 h-4 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M3 14h18m-9-4v8m-7 0h14a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+          <span class="hidden lg:inline">Excel Table CSV</span>
+        </button>
+
+        <button onclick="exportTeamsCSV()" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-teams-600 hover:bg-teams-700 rounded-lg transition shadow-xs">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+          <span>Export Teams CSV</span>
+        </button>
+        <span id="export-status-feedback" role="status" aria-live="polite" class="text-xs font-medium text-slate-600 max-w-xs truncate"></span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- Raw CSV Preview Drawer (Hidden by default) -->
+    <section id="raw-csv-section" class="hidden bg-slate-900 text-slate-100 rounded-xl border border-slate-700 shadow-sm overflow-hidden">
+      <div class="px-4 py-3 bg-slate-800 border-b border-slate-700 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-bold uppercase tracking-wider text-teams-200">Live VEX / Teams CSV Output</span>
+          <span id="raw-csv-line-count" class="text-[11px] text-slate-400"></span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button onclick="selectAllRawCSV()" class="px-3 py-1 text-xs font-medium bg-slate-700 hover:bg-slate-600 text-white rounded-md transition">Select All</button>
+          <button onclick="copyRawCSV()" class="px-3 py-1 text-xs font-medium bg-slate-700 hover:bg-slate-600 text-white rounded-md transition">Copy CSV</button>
+          <button onclick="exportTeamsCSV()" class="px-3 py-1 text-xs font-medium bg-teams-600 hover:bg-teams-500 text-white rounded-md transition">Download .CSV</button>
+          <button onclick="toggleRawCSVPreview()" class="px-2 py-1 text-xs text-slate-400 hover:text-white rounded-md transition">Hide</button>
+        </div>
+      </div>
+      <pre id="raw-csv-pre" tabindex="0" class="p-4 text-xs font-mono text-emerald-300 overflow-x-auto max-h-80 leading-relaxed whitespace-pre select-all"></pre>
+    </section>
+
+    <!-- Rubric Metadata & Controls Card -->
+    <section class="bg-white rounded-xl border border-slate-200 shadow-2xs p-5">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <!-- Title, Total Points, Version & Description -->
+        <div class="lg:col-span-7 space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div class="sm:col-span-6">
+              <label for="rubric-title" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+                Rubric Title <span class="text-red-500">*</span>
+              </label>
+              <input
+                type="text"
+                id="rubric-title"
+                placeholder="e.g., Vex Robotics Journal Rubric"
+                class="w-full px-3.5 py-2 text-sm font-medium text-slate-900 bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-teams-500 focus:border-teams-500 transition"
+              />
+            </div>
+            <div class="sm:col-span-3">
+              <label for="rubric-total-points" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+                Total Points
+              </label>
+              <input
+                type="number"
+                id="rubric-total-points"
+                step="any"
+                min="0"
+                class="w-full px-3.5 py-2 text-sm font-semibold text-slate-900 bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-teams-500 focus:border-teams-500 transition"
+              />
+            </div>
+            <div class="sm:col-span-3">
+              <label for="rubric-version" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+                Footer Tag
+              </label>
+              <input
+                type="text"
+                id="rubric-version"
+                placeholder="v.11p"
+                class="w-full px-3.5 py-2 text-sm font-mono text-slate-800 bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-teams-500 focus:border-teams-500 transition"
+              />
+            </div>
+          </div>
+          <div>
+            <label for="rubric-desc" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+              Description & Summary Notes <span class="text-slate-400 font-normal normal-case">(Optional. Included in export summary)</span>
+            </label>
+            <input
+              type="text"
+              id="rubric-desc"
+              placeholder="Brief instructions or grading context for students..."
+              class="w-full px-3.5 py-2 text-sm text-slate-800 bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-teams-500 focus:border-teams-500 transition"
+            />
+          </div>
+        </div>
+
+        <!-- Points & Weight Summary Panel -->
+        <div class="lg:col-span-5 bg-slate-50 rounded-xl border border-slate-200 p-4 space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <span class="text-sm font-semibold text-slate-900 block">Points & Weights</span>
+              <span class="text-xs text-slate-500">Criterion weights (%) & level points</span>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer">
+              <input type="checkbox" id="points-toggle" class="sr-only peer" checked />
+              <div class="w-11 h-6 bg-slate-300 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-teams-500 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-teams-600"></div>
+            </label>
+          </div>
+
+          <div id="weight-validation-box" class="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-medium text-slate-600">Sum of Weights:</span>
+              <span id="total-weight-badge" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
+                100 / 100 %
+              </span>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button onclick="distributeWeightsEvenly()" class="px-2.5 py-1.5 text-xs font-medium text-teams-700 bg-teams-100 hover:bg-teams-200 rounded-lg transition" title="Split 100% evenly across criteria">
+                Distribute Evenly
+              </button>
+              <button id="normalize-btn" onclick="normalizeWeightsToTotal()" class="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition" title="Scale current weights proportionally so they total 100%">
+                Normalize
+              </button>
+            </div>
+          </div>
+
+          <div class="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <button onclick="openScaleModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-teams-700 bg-white border border-teams-300 hover:bg-teams-50 rounded-lg transition shadow-2xs">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/></svg>
+              Sliding Scale / Granular Generator
+            </button>
+            <div class="flex items-center gap-1">
+              <button onclick="confirmLoadVexSample()" class="px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:text-teams-700 hover:bg-teams-50 rounded-lg transition">
+                Load VEX Sample
+              </button>
+              <button onclick="confirmResetTemplate()" class="px-2.5 py-1.5 text-xs font-medium text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition">
+                Reset to Blank
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Dynamic Grid Editor Section -->
+    <section class="bg-white rounded-xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col">
+      <!-- Grid Toolbar -->
+      <div class="px-5 py-3.5 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <h2 class="text-sm font-bold text-slate-900">Rubric Matrix</h2>
+          <span id="matrix-stats" class="text-xs text-slate-500 bg-white px-2.5 py-0.5 rounded-full border border-slate-200">
+            1 Criteria × 4 Levels
+          </span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="undo-btn" onclick="undo()" disabled aria-label="Undo last change" title="Undo (Ctrl/Cmd+Z)" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg transition shadow-2xs">
+            <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a5 5 0 015 5v2M3 10l4-4M3 10l4 4"/></svg>
+            Undo
+          </button>
+          <button id="redo-btn" onclick="redo()" disabled aria-label="Redo last undone change" title="Redo (Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y)" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg transition shadow-2xs">
+            <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 10H11a5 5 0 00-5 5v2m15-7l-4-4m4 4l-4 4"/></svg>
+            Redo
+          </button>
+          <button onclick="addCriterion()" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-slate-800 hover:bg-slate-900 rounded-lg transition shadow-2xs">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+            Add Criterion Row
+          </button>
+          <button onclick="addLevel()" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition shadow-2xs">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+            Add Rating Column
+          </button>
+        </div>
+      </div>
+
+      <!-- Responsive Scrollable Table Container -->
+      <div class="overflow-x-auto w-full">
+        <table id="rubric-table" class="w-full border-collapse text-left">
+          <thead id="rubric-thead" class="bg-slate-100/90 border-b border-slate-200">
+            <!-- Dynamically rendered header -->
+          </thead>
+          <tbody id="rubric-tbody" class="divide-y divide-slate-200">
+            <!-- Dynamically rendered rows -->
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Bottom Quick Add Footer -->
+      <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
+        <button onclick="addCriterion()" class="inline-flex items-center gap-1.5 font-medium text-teams-700 hover:text-teams-800 py-1">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"/></svg>
+          Add another criterion row
+        </button>
+        <span class="hidden sm:inline">Tip: Use <kbd class="px-1.5 py-0.5 bg-white border border-slate-300 rounded text-[11px] font-mono">Tab</kbd> to jump smoothly between cells.</span>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // =========================================================================
+    // STATE: BLANK DEFAULT + OPTIONAL VEX ROBOTICS JOURNAL SAMPLE
+    // =========================================================================
+    const STORAGE_KEY = 'teams_rubric_builder_vex_v1';
+
+    function generateId() {
+      return 'id_' + Math.random().toString(36).substring(2, 9);
+    }
+
+    function defaultScaleRanges() {
+      return [
+        { from: 100, to: 50, step: 5 },
+        { from: 50, to: 25, step: 10 },
+        { from: 25, to: 0, step: 25 }
+      ];
+    }
+
+    // Blank starting rubric: no title, one empty criterion, four unnamed levels.
+    function getBlankState() {
+      const levels = [
+        { id: generateId(), name: '', points: 100 },
+        { id: generateId(), name: '', points: 75 },
+        { id: generateId(), name: '', points: 50 },
+        { id: generateId(), name: '', points: 25 }
+      ];
+      const descriptions = {};
+      levels.forEach(l => { descriptions[l.id] = ''; });
+
+      return {
+        title: '',
+        totalPoints: 100,
+        versionTag: '',
+        description: '',
+        pointsEnabled: true,
+        importedHeaders: null,
+        scaleRanges: defaultScaleRanges(),
+        levels,
+        criteria: [
+          { id: generateId(), name: '', weight: 100, descriptions }
+        ]
+      };
+    }
+
+    function getVexSampleState() {
+      const lA = generateId();
+      const lB = generateId();
+      const lCp = generateId();
+      const lC = generateId();
+
+      const levels = [
+        { id: lA, name: 'A', points: 100 },
+        { id: lB, name: 'B', points: 80 },
+        { id: lCp, name: 'C+', points: 70 },
+        { id: lC, name: 'C', points: 60 }
+      ];
+
+      // Criteria modeled on Vex Robotics Journal Rubric.csv structure & point weights
+      const rawCriteria = [
+        {
+          name: '1. Identify the Problem / Design Goal(s)',
+          weight: 10,
+          descriptions: {
+            [lA]: 'EXTENDING (4-5 Points): Clearly defines design problem(s) and engineering goal(s) with constraints, criteria, and game context thoroughly documented.',
+            [lB]: 'PROFICIENT (3 Points): Clearly identifies the main design problem and goal(s) with relevant constraints noted.',
+            [lCp]: 'DEVELOPING (2 Points): Identifies a general goal or problem, though constraints or clarity are partially missing.',
+            [lC]: 'EMERGING (0-1 Points): Problem statement or design goal is vague, incomplete, or absent.'
+          }
+        },
+        {
+          name: '2. Brainstorm & Research Solutions',
+          weight: 10,
+          descriptions: {
+            [lA]: 'EXTENDING (4-5 Points): Explores multiple distinct design ideas backed by research, sketches, or prior match/test data.',
+            [lB]: 'PROFICIENT (3 Points): Documents multiple ideas with labeled sketches or notes comparing trade-offs.',
+            [lCp]: 'DEVELOPING (2 Points): Lists limited ideas with minimal sketches or comparison.',
+            [lC]: 'EMERGING (0-1 Points): Little to no brainstorming or research documented.'
+          }
+        },
+        {
+          name: '3. Select Best Solution & Plan Build',
+          weight: 10,
+          descriptions: {
+            [lA]: 'EXTENDING (4-5 Points): Justifies selection against criteria/constraints with clear build plan, parts list, and task assignments.',
+            [lB]: 'PROFICIENT (3 Points): Explains why the chosen design was selected and outlines next build steps.',
+            [lCp]: 'DEVELOPING (2 Points): States chosen design with limited justification or build planning.',
+            [lC]: 'EMERGING (0-1 Points): Selection rationale and build plan are unclear or missing.'
+          }
+        },
+        {
+          name: '4. Build, Prototype & Iterate',
+          weight: 15,
+          descriptions: {
+            [lA]: 'EXTENDING (4-5 Points): Chronological build entries show iterative improvements, CAD/sketches, and clear cause-and-effect reasoning.',
+            [lB]: 'PROFICIENT (3 Points): Regular build entries capture key assembly steps and modifications.',
+            [lCp]: 'DEVELOPING (2 Points): Sporadic build notes; changes are recorded without clear rationale.',
+            [lC]: 'EMERGING (0-1 Points): Minimal or missing build and iteration documentation.'
+          }
+        },
+        {
+          name: '5. Test, Evaluate & Refine',
+          weight: 10,
+          descriptions: {
+            [lA]: 'EXTENDING (4-5 Points): Systematic testing with quantitative/qualitative data, failure analysis, and targeted refinements.',
+            [lB]: 'PROFICIENT (3 Points): Records test runs and observations leading to practical adjustments.',
+            [lCp]: 'DEVELOPING (2 Points): Basic test notes with limited data or follow-up refinement.',
+            [lC]: 'EMERGING (0-1 Points): Testing and evaluation are rarely or never recorded.'
+          }
+        },
+        {
+          name: '6. Programming & Autonomous Strategy',
+          weight: 10,
+          descriptions: {
+            [lA]: 'EXTENDING (4-5 Points): Documents code logic, sensors/autonomous routines, debugging iterations, and match performance.',
+            [lB]: 'PROFICIENT (3 Points): Summarizes programming progress, key logic, and test outcomes.',
+            [lCp]: 'DEVELOPING (2 Points): Brief mention of code or driver/autonomous practice with few details.',
+            [lC]: 'EMERGING (0-1 Points): Programming/autonomous work is undocumented.'
+          }
+        },
+        {
+          name: '7. Team Organization, Roles & Project Management',
+          weight: 10,
+          descriptions: {
+            [lA]: 'EXTENDING (4-5 Points): Clear evidence of division of responsibilities, scheduling/milestones, and consistent team collaboration.',
+            [lB]: 'PROFICIENT (3 Points): Shows team roles and regular progress across sessions.',
+            [lCp]: 'DEVELOPING (2 Points): Uneven role clarity or occasional gaps in team coordination.',
+            [lC]: 'EMERGING (0-1 Points): Little evidence of structured teamwork or planning.'
+          }
+        },
+        {
+          name: '8. Notebook Completeness, Chronology & Reproducibility',
+          weight: 15,
+          descriptions: {
+            [lA]: 'EXTENDING (4-5 Points): Dated, chronological entries complete enough that another team could reproduce the robot and process.',
+            [lB]: 'PROFICIENT (3 Points): Mostly chronological and dated entries with sufficient detail to follow progress.',
+            [lCp]: 'DEVELOPING (2 Points): Some missing dates or gaps that make parts of the process hard to follow.',
+            [lC]: 'EMERGING (0-1 Points): Disorganized, undated, or incomplete entries.'
+          }
+        },
+        {
+          name: '9. Communication, Clarity & Visual Presentation',
+          weight: 10,
+          descriptions: {
+            [lA]: 'EXTENDING (4-5 Points): Crisp, well-organized writing, annotated visuals, and clear formatting throughout.',
+            [lB]: 'PROFICIENT (3 Points): Clear and legible entries with helpful diagrams or photos.',
+            [lCp]: 'DEVELOPING (2 Points): Understandable in parts, but formatting or visuals need polish.',
+            [lC]: 'EMERGING (0-1 Points): Hard to read, cluttered, or lacking clear communication.'
+          }
+        }
+      ];
+
+      return {
+        title: 'Vex Robotics Journal Rubric',
+        totalPoints: 100,
+        versionTag: 'v.11p',
+        description: 'Engineering Design Process & VEX Robotics Journal Evaluation (Category 1 & Category 2).',
+        pointsEnabled: true,
+        importedHeaders: null,
+        scaleRanges: defaultScaleRanges(),
+        levels,
+        criteria: rawCriteria.map(c => ({
+          id: generateId(),
+          name: c.name,
+          weight: c.weight,
+          descriptions: c.descriptions
+        }))
+      };
+    }
+
+    let state = loadState();
+
+    // Undo/redo history (snapshots of the whole state)
+    const HISTORY_LIMIT = 60;
+    let undoStack = [];
+    let redoStack = [];
+    let lastSnapshot = JSON.stringify(state);
+    let lastChangeAt = 0;
+    let lastChangeEl = null;
+
+    function loadState() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed && Array.isArray(parsed.levels) && Array.isArray(parsed.criteria)) {
+            if (parsed.totalPoints === undefined) parsed.totalPoints = 100;
+            if (parsed.versionTag === undefined) parsed.versionTag = 'v.11p';
+            return parsed;
+          }
+        }
+      } catch (e) {
+        console.warn('Could not load saved rubric state:', e);
+      }
+      return getBlankState();
+    }
+
+    function saveState() {
+      recordHistory();
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        const badge = document.getElementById('autosave-badge');
+        if (badge) {
+          badge.textContent = 'Saved ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        }
+        const rawSection = document.getElementById('raw-csv-section');
+        if (rawSection && !rawSection.classList.contains('hidden')) {
+          updateRawCSVPreview();
+        }
+      } catch (e) {
+        console.warn('LocalStorage save failed:', e);
+      }
+    }
+
+    // =========================================================================
+    // UI NOTIFICATIONS & MODALS
+    // =========================================================================
+    // =========================================================================
+    // UNDO / REDO
+    // =========================================================================
+    function isTypingField(el) {
+      return !!el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && ['text', 'number'].includes(el.type)));
+    }
+
+    // Called from saveState. Typing in one field is merged into a single undo step
+    // until the person pauses for a second or moves to another field. Anything
+    // else (add, delete, move, presets, imports) is its own step.
+    function recordHistory() {
+      const current = JSON.stringify(state);
+      if (current === lastSnapshot) return;
+
+      const now = Date.now();
+      const el = document.activeElement;
+      const continuesTyping = isTypingField(el) && el === lastChangeEl && (now - lastChangeAt) < 1000;
+
+      if (!continuesTyping) {
+        undoStack.push(lastSnapshot);
+        if (undoStack.length > HISTORY_LIMIT) undoStack.shift();
+      }
+      redoStack = [];
+      lastSnapshot = current;
+      lastChangeAt = now;
+      lastChangeEl = isTypingField(el) ? el : null;
+      updateUndoButtons();
+    }
+
+    function updateUndoButtons() {
+      const undoBtn = document.getElementById('undo-btn');
+      const redoBtn = document.getElementById('redo-btn');
+      if (undoBtn) undoBtn.disabled = undoStack.length === 0;
+      if (redoBtn) redoBtn.disabled = redoStack.length === 0;
+    }
+
+    function restoreSnapshot(snapshot) {
+      state = JSON.parse(snapshot);
+      lastSnapshot = snapshot;
+      lastChangeEl = null;
+      saveState();
+      renderAll();
+      updateUndoButtons();
+    }
+
+    function undo() {
+      if (undoStack.length === 0) return;
+      redoStack.push(lastSnapshot);
+      restoreSnapshot(undoStack.pop());
+      showToast('Undid the last change', 'info');
+    }
+
+    function redo() {
+      if (redoStack.length === 0) return;
+      undoStack.push(lastSnapshot);
+      restoreSnapshot(redoStack.pop());
+      showToast('Redid the change', 'info');
+    }
+
+    function isModalOpen(id) {
+      const m = document.getElementById(id);
+      return !!m && !m.classList.contains('hidden');
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (isModalOpen('issues-modal')) closeIssuesModal(true);
+        else if (isModalOpen('scale-modal')) closeScaleModal();
+        else if (isModalOpen('confirm-modal')) closeConfirmModal();
+        return;
+      }
+
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const key = e.key.toLowerCase();
+      if (key !== 'z' && key !== 'y') return;
+      if (isModalOpen('issues-modal') || isModalOpen('scale-modal') || isModalOpen('confirm-modal')) return;
+
+      // Inside a text field, leave Ctrl/Cmd+Z to the browser so it undoes typing.
+      const t = e.target;
+      const inField = !!t && (t.tagName === 'TEXTAREA' || t.isContentEditable ||
+        (t.tagName === 'INPUT' && !['checkbox', 'button', 'file', 'radio'].includes(t.type)));
+      if (inField) return;
+
+      e.preventDefault();
+      if (key === 'y' || (key === 'z' && e.shiftKey)) redo();
+      else undo();
+    });
+
+    function showToast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const colors = {
+        success: 'bg-emerald-900 text-white border-emerald-700',
+        error: 'bg-red-900 text-white border-red-700',
+        info: 'bg-slate-900 text-white border-slate-700'
+      };
+      toast.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg border text-sm font-medium flex items-center gap-2.5 transition-all duration-300 transform translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+      toast.innerHTML = `<span>${escapeHTML(message)}</span>`;
+      container.appendChild(toast);
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2', 'opacity-0');
+      });
+
+      setTimeout(() => {
+        toast.classList.add('translate-y-2', 'opacity-0');
+        setTimeout(() => toast.remove(), 300);
+      }, 3500);
+    }
+
+    let confirmCallback = null;
+    function openConfirmModal(title, message, onConfirm) {
+      document.getElementById('confirm-title').textContent = title;
+      document.getElementById('confirm-message').textContent = message;
+      confirmCallback = onConfirm;
+      confirmReturnFocus = document.activeElement;
+      const modal = document.getElementById('confirm-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      document.getElementById('confirm-cancel').focus();
+    }
+
+    let confirmReturnFocus = null;
+
+    function closeConfirmModal() {
+      const modal = document.getElementById('confirm-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      confirmCallback = null;
+      if (confirmReturnFocus && document.contains(confirmReturnFocus) && typeof confirmReturnFocus.focus === 'function') {
+        confirmReturnFocus.focus();
+      }
+      confirmReturnFocus = null;
+    }
+
+    document.getElementById('confirm-cancel').addEventListener('click', closeConfirmModal);
+    document.getElementById('confirm-ok').addEventListener('click', () => {
+      if (confirmCallback) confirmCallback();
+      closeConfirmModal();
+    });
+
+    function openScaleModal() {
+      const saved = Array.isArray(state.scaleRanges) && state.scaleRanges.length > 0
+        ? state.scaleRanges
+        : defaultScaleRanges();
+      scaleRanges = saved.map(r => ({ from: r.from, to: r.to, step: r.step }));
+      renderScaleRanges();
+      const modal = document.getElementById('scale-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeScaleModal() {
+      const modal = document.getElementById('scale-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    // =========================================================================
+    // CSV FORMATTING, DOWNLOAD HELPER & SANDBOX FALLBACKS
+    // =========================================================================
+    function escapeCSVField(value) {
+      const str = value === null || value === undefined ? '' : String(value);
+      if (/[",\r\n]/.test(str)) {
+        return '"' + str.replace(/"/g, '""') + '"';
+      }
+      return str;
+    }
+
+    function sanitizeFilename(name) {
+      const cleaned = (name || 'Teams_Rubric')
+        .trim()
+        .replace(/[\\/:*?"<>|]+/g, '_')
+        .replace(/\s+/g, '_');
+      return cleaned || 'Teams_Rubric';
+    }
+
+    function setExportStatus(message, tone = 'info') {
+      const statusEl = document.getElementById('export-status-feedback');
+      if (!statusEl) return;
+      const toneClasses = {
+        success: 'text-emerald-700',
+        warning: 'text-amber-700',
+        error: 'text-red-700',
+        info: 'text-slate-600'
+      };
+      statusEl.className = `text-xs font-medium max-w-xs truncate ${toneClasses[tone] || toneClasses.info}`;
+      statusEl.textContent = message;
+    }
+
+    function showRawCSVDrawerWithContent(csvString) {
+      const section = document.getElementById('raw-csv-section');
+      const label = document.getElementById('preview-toggle-label');
+      const pre = document.getElementById('raw-csv-pre');
+      const countEl = document.getElementById('raw-csv-line-count');
+
+      if (pre) pre.textContent = csvString;
+      if (countEl) {
+        const lineCount = csvString.split(/\r?\n/).length;
+        countEl.textContent = `(${lineCount} lines)`;
+      }
+      if (section && section.classList.contains('hidden')) {
+        section.classList.remove('hidden');
+        if (label) label.textContent = 'Hide CSV Preview';
+      }
+    }
+
+    function copyStringToClipboard(text) {
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          navigator.clipboard.writeText(text).catch(() => {});
+        }
+      } catch (err) {
+        console.warn('Async clipboard copy skipped:', err);
+      }
+
+      try {
+        const temp = document.createElement('textarea');
+        temp.value = text;
+        temp.setAttribute('readonly', '');
+        temp.style.position = 'fixed';
+        temp.style.left = '-9999px';
+        document.body.appendChild(temp);
+        temp.select();
+        const copied = document.execCommand('copy');
+        document.body.removeChild(temp);
+        return !!copied;
+      } catch (err) {
+        console.warn('execCommand clipboard copy failed:', err);
+        return false;
+      }
+    }
+
+    function selectAllRawCSV() {
+      try {
+        const pre = document.getElementById('raw-csv-pre');
+        if (!pre) return;
+        const range = document.createRange();
+        range.selectNodeContents(pre);
+        const selection = window.getSelection();
+        if (selection) {
+          selection.removeAllRanges();
+          selection.addRange(range);
+        }
+        pre.focus();
+        showToast('Selected all CSV text in preview', 'info');
+      } catch (err) {
+        console.error('Failed to select CSV text:', err);
+      }
+    }
+
+    function triggerCsvDownload(csvString, filename) {
+      const safeName = sanitizeFilename(filename).toLowerCase().endsWith('.csv')
+        ? sanitizeFilename(filename)
+        : `${sanitizeFilename(filename)}.csv`;
+      const bomCsv = '\uFEFF' + String(csvString ?? '');
+
+      showRawCSVDrawerWithContent(String(csvString ?? ''));
+
+      let linkClicked = false;
+      let objectUrl = null;
+
+      try {
+        const blob = new Blob([bomCsv], { type: 'text/csv;charset=utf-8;' });
+        objectUrl = URL.createObjectURL(blob);
+
+        const link = document.createElement('a');
+        link.href = objectUrl;
+        link.download = safeName;
+        link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        linkClicked = true;
+
+        setTimeout(() => {
+          if (objectUrl) {
+            try {
+              URL.revokeObjectURL(objectUrl);
+            } catch (revokeErr) {
+              console.warn('Object URL revoke warning:', revokeErr);
+            }
+          }
+        }, 1500);
+      } catch (blobErr) {
+        console.error('Blob/anchor CSV download error:', blobErr);
+      }
+
+      if (linkClicked) {
+        setExportStatus(`CSV downloaded: ${safeName}`, 'success');
+        showToast(`CSV downloaded: ${safeName}`, 'success');
+        return;
+      }
+
+      // Sandboxed/iframe fallback: attempt data URI / window open + copy to clipboard
+      let fallbackOpened = false;
+      try {
+        const dataUri = 'data:text/csv;charset=utf-8,' + encodeURIComponent(bomCsv);
+        const win = window.open(dataUri, '_blank', 'noopener,noreferrer');
+        if (win) fallbackOpened = true;
+      } catch (winErr) {
+        console.warn('Window fallback blocked by sandbox:', winErr);
+      }
+
+      const copied = copyStringToClipboard(String(csvString ?? ''));
+      const statusMsg = fallbackOpened
+        ? `Opened ${safeName} fallback; CSV ${copied ? 'copied & ' : ''}shown in preview below`
+        : `Download blocked by preview sandbox. CSV ${copied ? 'copied to clipboard & ' : ''}shown in preview below`;
+
+      setExportStatus(statusMsg, 'warning');
+      showToast(statusMsg, 'info');
+    }
+
+    // =========================================================================
+    // SLIDING SCALE: RANGE + INTERVAL GENERATOR AND QUICK PRESETS
+    // =========================================================================
+    const MAX_SCALE_COLUMNS = 40;
+    let scaleRanges = defaultScaleRanges();
+
+    function round2(n) {
+      return Math.round(n * 100) / 100;
+    }
+
+    // Turns ranges like [{from:100,to:50,step:5}, ...] into a sorted, de-duplicated
+    // list of percentages. Each range steps down from "from" toward "to" and always
+    // lands exactly on "to", even when the step does not divide the range evenly.
+    function buildScaleValues(ranges) {
+      const found = new Set();
+
+      for (const r of ranges) {
+        let from = parseFloat(r.from);
+        let to = parseFloat(r.to);
+        const step = parseFloat(r.step);
+
+        if (isNaN(from) || isNaN(to) || isNaN(step)) {
+          return { error: 'Fill in From, To and Every for each range.' };
+        }
+        if (step <= 0) {
+          return { error: 'Every % must be greater than 0.' };
+        }
+        if (from < to) {
+          const swap = from;
+          from = to;
+          to = swap;
+        }
+
+        let v = from;
+        let guard = 0;
+        while (v > to + 1e-9 && guard < 2000) {
+          found.add(round2(v));
+          v = round2(v - step);
+          guard++;
+        }
+        found.add(round2(to));
+      }
+
+      const values = Array.from(found).sort((a, b) => b - a);
+      if (values.length < 2) {
+        return { error: 'The scale needs at least 2 values.' };
+      }
+      if (values.length > MAX_SCALE_COLUMNS) {
+        return { error: `That makes ${values.length} columns. Keep it to ${MAX_SCALE_COLUMNS} or fewer.` };
+      }
+      return { values };
+    }
+
+    function renderScaleRanges() {
+      const wrap = document.getElementById('scale-range-rows');
+      if (!wrap) return;
+      const inputClass = 'w-full px-2.5 py-1.5 text-sm font-semibold text-slate-900 bg-slate-50 border border-slate-300 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-teams-500';
+
+      wrap.innerHTML = scaleRanges.map((r, i) => `
+        <div class="grid grid-cols-12 gap-2 items-center">
+          <input type="number" step="any" min="0" max="100" value="${escapeHTML(r.from)}" data-range-idx="${i}" data-range-field="from" class="col-span-3 ${inputClass}" />
+          <input type="number" step="any" min="0" max="100" value="${escapeHTML(r.to)}" data-range-idx="${i}" data-range-field="to" class="col-span-3 ${inputClass}" />
+          <input type="number" step="any" min="0" max="100" value="${escapeHTML(r.step)}" data-range-idx="${i}" data-range-field="step" class="col-span-3 ${inputClass}" />
+          <button onclick="removeScaleRange(${i})" ${scaleRanges.length <= 1 ? 'disabled' : ''} class="col-span-3 px-2 py-1.5 text-xs font-medium text-slate-500 hover:text-red-600 hover:bg-red-50 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-slate-500 rounded-lg transition">Remove</button>
+        </div>
+      `).join('');
+
+      wrap.querySelectorAll('[data-range-idx]').forEach(el => {
+        el.addEventListener('input', (e) => {
+          const idx = parseInt(e.target.getAttribute('data-range-idx'), 10);
+          const field = e.target.getAttribute('data-range-field');
+          if (scaleRanges[idx]) {
+            scaleRanges[idx][field] = e.target.value;
+            updateScalePreview();
+          }
+        });
+      });
+
+      updateScalePreview();
+    }
+
+    function addScaleRange() {
+      const last = scaleRanges[scaleRanges.length - 1];
+      const lastTo = last ? parseFloat(last.to) : 100;
+      const from = isNaN(lastTo) ? 100 : lastTo;
+      scaleRanges.push({ from, to: Math.max(0, from - 10), step: 5 });
+      renderScaleRanges();
+    }
+
+    function removeScaleRange(idx) {
+      if (scaleRanges.length <= 1) return;
+      scaleRanges.splice(idx, 1);
+      renderScaleRanges();
+    }
+
+    function updateScalePreview() {
+      const preview = document.getElementById('scale-preview');
+      const countEl = document.getElementById('scale-preview-count');
+      const errorEl = document.getElementById('scale-error');
+      const applyBtn = document.getElementById('scale-apply-btn');
+      if (!preview) return;
+
+      const result = buildScaleValues(scaleRanges);
+      if (result.error) {
+        preview.innerHTML = '';
+        countEl.textContent = '';
+        errorEl.textContent = result.error;
+        errorEl.classList.remove('hidden');
+        if (applyBtn) applyBtn.disabled = true;
+        return;
+      }
+
+      errorEl.classList.add('hidden');
+      countEl.textContent = `${result.values.length} columns`;
+      preview.innerHTML = result.values
+        .map(v => `<span class="px-2 py-0.5 text-xs font-semibold text-teams-700 bg-white border border-teams-200 rounded-full">${v}%</span>`)
+        .join('');
+      if (applyBtn) applyBtn.disabled = false;
+    }
+
+    function applyCustomScale() {
+      const result = buildScaleValues(scaleRanges);
+      if (result.error) {
+        showToast(result.error, 'error');
+        return;
+      }
+      state.scaleRanges = scaleRanges.map(r => ({ from: r.from, to: r.to, step: r.step }));
+      applyLevels(result.values.map(v => ({ name: `${v}%`, points: v })));
+    }
+
+    const SCALE_PRESETS = {
+      '10step': [
+        { name: '100% - Exemplary', points: 100 },
+        { name: '90% - Outstanding', points: 90 },
+        { name: '80% - Strong', points: 80 },
+        { name: '70% - Competent', points: 70 },
+        { name: '60% - Developing', points: 60 },
+        { name: '50% - Emerging', points: 50 },
+        { name: '40% - Limited', points: 40 },
+        { name: '30% - Minimal', points: 30 },
+        { name: '20% - Fragmentary', points: 20 },
+        { name: '10% - Attempted', points: 10 },
+        { name: '0% - No Submission', points: 0 }
+      ],
+      '8step': [
+        { name: '100% (A+)', points: 100 },
+        { name: '90% (A)', points: 90 },
+        { name: '80% (B)', points: 80 },
+        { name: '75% (C+)', points: 75 },
+        { name: '70% (C)', points: 70 },
+        { name: '60% (D)', points: 60 },
+        { name: '50% (Pass Floor)', points: 50 },
+        { name: '0% (Missing)', points: 0 }
+      ],
+      '5step': [
+        { name: 'Exemplary', points: 100 },
+        { name: 'Proficient', points: 85 },
+        { name: 'Developing', points: 70 },
+        { name: 'Beginning', points: 55 },
+        { name: 'Incomplete', points: 0 }
+      ],
+      '4step': [
+        { name: 'A (100)', points: 100 },
+        { name: 'B (80)', points: 80 },
+        { name: 'C+ (70)', points: 70 },
+        { name: 'C (60)', points: 60 }
+      ]
+    };
+
+    function applyScalePreset(presetKey) {
+      const selected = SCALE_PRESETS[presetKey];
+      if (!selected) return;
+      applyLevels(selected);
+    }
+
+    // Replaces the rating columns. item.points is a percentage of Total Points.
+    function applyLevels(items) {
+      const totalPts = parseFloat(state.totalPoints) || 100;
+      const oldLevels = state.levels;
+      const newLevels = items.map((item, idx) => {
+        const reuseId = oldLevels[idx] ? oldLevels[idx].id : generateId();
+        const scaledPoints = Math.round((item.points / 100) * totalPts * 100) / 100;
+        return {
+          id: reuseId,
+          name: item.name,
+          points: scaledPoints
+        };
+      });
+
+      // Ensure each criterion has entries for all new level IDs (interpolating from existing descriptors if available)
+      state.criteria.forEach(crit => {
+        const oldDescList = oldLevels.map(l => crit.descriptions[l.id] || '').filter(Boolean);
+        const updatedDescs = {};
+        newLevels.forEach((lvl, idx) => {
+          if (crit.descriptions[lvl.id] !== undefined && crit.descriptions[lvl.id] !== '') {
+            updatedDescs[lvl.id] = crit.descriptions[lvl.id];
+          } else if (oldDescList.length > 0) {
+            const mappedIdx = Math.min(
+              oldDescList.length - 1,
+              Math.floor((idx / Math.max(1, newLevels.length - 1)) * oldDescList.length)
+            );
+            updatedDescs[lvl.id] = oldDescList[mappedIdx];
+          } else {
+            updatedDescs[lvl.id] = '';
+          }
+        });
+        crit.descriptions = updatedDescs;
+      });
+
+      state.levels = newLevels;
+      state.pointsEnabled = true;
+      state.importedHeaders = null;
+      updateSchemaBadge();
+      saveState();
+      renderAll();
+      closeScaleModal();
+      showToast(`Applied ${newLevels.length}-step sliding scale`, 'success');
+    }
+
+    // =========================================================================
+    // GRID MUTATION FUNCTIONS
+    // =========================================================================
+    function addCriterion() {
+      const newCrit = {
+        id: generateId(),
+        name: `Criterion ${state.criteria.length + 1}`,
+        weight: 0,
+        descriptions: {}
+      };
+      state.levels.forEach(lvl => {
+        newCrit.descriptions[lvl.id] = '';
+      });
+      state.criteria.push(newCrit);
+      saveState();
+      renderAll();
+      showToast('Added new criterion row', 'info');
+    }
+
+    function duplicateCriterion(critId) {
+      const idx = state.criteria.findIndex(c => c.id === critId);
+      if (idx === -1) return;
+      const source = state.criteria[idx];
+      const copy = {
+        id: generateId(),
+        name: source.name + ' (Copy)',
+        weight: source.weight,
+        descriptions: { ...source.descriptions }
+      };
+      state.criteria.splice(idx + 1, 0, copy);
+      saveState();
+      renderAll();
+      showToast('Duplicated criterion row', 'info');
+    }
+
+    function deleteCriterion(critId) {
+      if (state.criteria.length <= 1) {
+        showToast('A rubric must have at least 1 criterion.', 'error');
+        return;
+      }
+      state.criteria = state.criteria.filter(c => c.id !== critId);
+      saveState();
+      renderAll();
+      showToast('Removed criterion row', 'info');
+    }
+
+    function moveCriterion(critId, direction) {
+      const idx = state.criteria.findIndex(c => c.id === critId);
+      if (idx === -1) return;
+      const targetIdx = idx + direction;
+      if (targetIdx < 0 || targetIdx >= state.criteria.length) return;
+      const temp = state.criteria[idx];
+      state.criteria[idx] = state.criteria[targetIdx];
+      state.criteria[targetIdx] = temp;
+      saveState();
+      renderAll();
+    }
+
+    function addLevel() {
+      const newLvlId = generateId();
+      const lastPoints = state.levels.length > 0 ? Math.max(0, Number(state.levels[state.levels.length - 1].points) - 10) : 100;
+      state.levels.push({
+        id: newLvlId,
+        name: `Level ${state.levels.length + 1}`,
+        points: lastPoints
+      });
+      state.criteria.forEach(c => {
+        c.descriptions[newLvlId] = '';
+      });
+      state.importedHeaders = null;
+      updateSchemaBadge();
+      saveState();
+      renderAll();
+      showToast('Added rating level column', 'info');
+    }
+
+    function deleteLevel(lvlId) {
+      if (state.levels.length <= 2) {
+        showToast('A rubric needs at least 2 rating levels.', 'error');
+        return;
+      }
+      state.levels = state.levels.filter(l => l.id !== lvlId);
+      state.criteria.forEach(c => {
+        delete c.descriptions[lvlId];
+      });
+      state.importedHeaders = null;
+      updateSchemaBadge();
+      saveState();
+      renderAll();
+      showToast('Removed rating column', 'info');
+    }
+
+    function moveLevel(lvlId, direction) {
+      const idx = state.levels.findIndex(l => l.id === lvlId);
+      if (idx === -1) return;
+      const targetIdx = idx + direction;
+      if (targetIdx < 0 || targetIdx >= state.levels.length) return;
+      const temp = state.levels[idx];
+      state.levels[idx] = state.levels[targetIdx];
+      state.levels[targetIdx] = temp;
+      saveState();
+      renderAll();
+    }
+
+    function distributeWeightsEvenly() {
+      const count = state.criteria.length;
+      if (count === 0) return;
+      const targetTotal = 100;
+      const baseWeight = Math.floor((targetTotal / count) * 100) / 100;
+      let remainder = Math.round((targetTotal - baseWeight * count) * 100) / 100;
+
+      state.criteria.forEach((c, idx) => {
+        let w = baseWeight;
+        if (idx === 0) {
+          w = Math.round((w + remainder) * 100) / 100;
+        }
+        c.weight = w;
+      });
+      saveState();
+      renderAll();
+      showToast(`Split 100% evenly across ${count} criteria`, 'success');
+    }
+
+    function normalizeWeightsToTotal() {
+      const targetTotal = 100;
+      const currentSum = state.criteria.reduce((sum, c) => sum + (parseFloat(c.weight) || 0), 0);
+      if (currentSum <= 0) {
+        distributeWeightsEvenly();
+        return;
+      }
+      let running = 0;
+      state.criteria.forEach((c, idx) => {
+        if (idx === state.criteria.length - 1) {
+          c.weight = Math.round((targetTotal - running) * 100) / 100;
+        } else {
+          const scaled = Math.round(((parseFloat(c.weight) || 0) / currentSum) * targetTotal * 100) / 100;
+          c.weight = scaled;
+          running += scaled;
+        }
+      });
+      saveState();
+      renderAll();
+      showToast(`Normalized criterion weights to total 100%`, 'success');
+    }
+
+    let totalOnFocus = null;
+
+    function rescaleLevelsToTotal() {
+      const oldTotal = totalOnFocus;
+      const newTotal = parseFloat(state.totalPoints) || 0;
+      totalOnFocus = newTotal;
+      if (!oldTotal || !newTotal || oldTotal === newTotal) return;
+
+      const factor = newTotal / oldTotal;
+      state.levels.forEach(l => {
+        l.points = Math.round((parseFloat(l.points) || 0) * factor * 100) / 100;
+      });
+      saveState();
+      renderAll();
+      showToast(`Level points rescaled from ${oldTotal} to ${newTotal}`, 'info');
+    }
+
+    function confirmResetTemplate() {
+      openConfirmModal(
+        'Reset to a blank rubric?',
+        'This clears your current edits and starts a fresh blank rubric.',
+        () => {
+          state = getBlankState();
+          updateSchemaBadge();
+          saveState();
+          renderAll();
+          showToast('Started a blank rubric', 'info');
+        }
+      );
+    }
+
+    function confirmLoadVexSample() {
+      openConfirmModal(
+        'Load the VEX sample?',
+        'This replaces your current edits with the VEX Robotics Journal sample rubric.',
+        () => {
+          state = getVexSampleState();
+          updateSchemaBadge();
+          saveState();
+          renderAll();
+          showToast('Loaded the VEX Robotics Journal sample', 'info');
+        }
+      );
+    }
+
+    // =========================================================================
+    // RENDERING ENGINE
+    // =========================================================================
+    function escapeHTML(str) {
+      if (str === null || str === undefined) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function updateWeightSummary() {
+      const total = state.criteria.reduce((sum, c) => sum + (parseFloat(c.weight) || 0), 0);
+      const rounded = Math.round(total * 100) / 100;
+      const targetTotal = 100;
+      const badge = document.getElementById('total-weight-badge');
+      const box = document.getElementById('weight-validation-box');
+
+      if (!state.pointsEnabled) {
+        box.classList.add('opacity-50', 'pointer-events-none');
+      } else {
+        box.classList.remove('opacity-50', 'pointer-events-none');
+      }
+
+      badge.textContent = `${rounded} / ${targetTotal} %`;
+      if (Math.abs(rounded - targetTotal) < 0.01) {
+        badge.className = 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200';
+      } else {
+        badge.className = 'px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300';
+      }
+    }
+
+    function updateSchemaBadge() {
+      const badge = document.getElementById('schema-badge');
+      const text = document.getElementById('schema-status-text');
+      if (!badge || !text) return;
+      if (state.importedHeaders && state.importedHeaders.length > 0) {
+        badge.textContent = 'Schema: Custom Tenant CSV Locked';
+        badge.className = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 border border-emerald-300 text-emerald-800';
+        text.textContent = 'Locked onto your imported Microsoft Teams CSV column headers for guaranteed tenant compatibility.';
+      } else {
+        badge.textContent = 'Schema: Standard Teams CSV';
+        badge.className = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-white border border-teams-200 text-teams-700';
+        text.textContent = 'Currently using standard Teams CSV layout. If your tenant rejects it, download any existing rubric from Teams as a CSV and click "Import CSV / JSON" above to lock onto your exact tenant schema.';
+      }
+    }
+
+    function renderAll() {
+      // Sync metadata inputs
+      document.getElementById('rubric-title').value = state.title || '';
+      document.getElementById('rubric-total-points').value = state.totalPoints ?? 100;
+      document.getElementById('rubric-version').value = state.versionTag || '';
+      document.getElementById('rubric-desc').value = state.description || '';
+      document.getElementById('points-toggle').checked = !!state.pointsEnabled;
+      document.getElementById('matrix-stats').textContent = `${state.criteria.length} Criteria × ${state.levels.length} Levels`;
+
+      updateWeightSummary();
+      updateSchemaBadge();
+
+      // Render Table Header
+      const thead = document.getElementById('rubric-thead');
+      let headHTML = `
+        <tr>
+          <th class="sticky left-0 z-20 bg-slate-100 border-r border-slate-200 p-3 min-w-[240px] w-[260px] align-top">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-600">Criterion</span>
+              ${state.pointsEnabled ? '<span class="text-xs font-bold uppercase tracking-wider text-slate-600">Weight %</span>' : ''}
+            </div>
+            <p class="text-[11px] font-normal text-slate-400 mt-1">Grading category & percentage</p>
+          </th>
+      `;
+
+      state.levels.forEach((lvl, idx) => {
+        headHTML += `
+          <th class="p-3 min-w-[210px] border-r border-slate-200 last:border-r-0 align-top bg-slate-100/90 group">
+            <div class="flex items-center justify-between gap-1 mb-2">
+              <div class="flex items-center gap-1">
+                <button onclick="moveLevel('${lvl.id}', -1)" ${idx === 0 ? 'disabled' : ''} class="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-30 rounded" title="Move column left">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+                </button>
+                <button onclick="moveLevel('${lvl.id}', 1)" ${idx === state.levels.length - 1 ? 'disabled' : ''} class="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-30 rounded" title="Move column right">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                </button>
+              </div>
+              <button onclick="deleteLevel('${lvl.id}')" class="p-1 text-slate-400 hover:text-red-600 rounded transition" title="Delete column">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+              </button>
+            </div>
+
+            <div class="space-y-1.5">
+              <input
+                type="text"
+                value="${escapeHTML(lvl.name)}"
+                data-lvl-name="${lvl.id}"
+                placeholder="Level title..."
+                class="w-full px-2.5 py-1.5 text-xs font-bold text-slate-900 bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-teams-500"
+              />
+              ${state.pointsEnabled ? `
+                <div class="flex items-center gap-1.5 bg-white border border-slate-300 rounded-md px-2 py-1">
+                  <span class="text-[11px] font-medium text-slate-500">Pts / %:</span>
+                  <input
+                    type="number"
+                    step="any"
+                    value="${lvl.points}"
+                    data-lvl-points="${lvl.id}"
+                    class="w-full text-xs font-semibold text-teams-700 focus:outline-none text-right"
+                  />
+                </div>
+              ` : ''}
+            </div>
+          </th>
+        `;
+      });
+
+      headHTML += `</tr>`;
+      thead.innerHTML = headHTML;
+
+      // Render Table Body
+      const tbody = document.getElementById('rubric-tbody');
+      let bodyHTML = '';
+
+      state.criteria.forEach((crit, rIdx) => {
+        bodyHTML += `
+          <tr class="group hover:bg-slate-50/60 transition-colors">
+            <td class="sticky left-0 z-10 bg-white group-hover:bg-slate-50 border-r border-slate-200 p-3 align-top">
+              <div class="flex items-center justify-between gap-1 mb-2">
+                <span class="text-[11px] font-semibold text-slate-400">#${rIdx + 1}</span>
+                <div class="flex items-center gap-0.5">
+                  <button onclick="moveCriterion('${crit.id}', -1)" ${rIdx === 0 ? 'disabled' : ''} class="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-30 rounded" title="Move row up">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"/></svg>
+                  </button>
+                  <button onclick="moveCriterion('${crit.id}', 1)" ${rIdx === state.criteria.length - 1 ? 'disabled' : ''} class="p-1 text-slate-400 hover:text-slate-700 disabled:opacity-30 rounded" title="Move row down">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+                  </button>
+                  <button onclick="duplicateCriterion('${crit.id}')" class="p-1 text-slate-400 hover:text-teams-600 rounded" title="Duplicate criterion">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+                  </button>
+                  <button onclick="deleteCriterion('${crit.id}')" class="p-1 text-slate-400 hover:text-red-600 rounded" title="Delete criterion">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                  </button>
+                </div>
+              </div>
+
+              <div class="space-y-2">
+                <textarea
+                  rows="2"
+                  data-crit-name="${crit.id}"
+                  placeholder="Criterion name..."
+                  class="w-full px-2.5 py-1.5 text-xs font-semibold text-slate-900 bg-slate-50 border border-slate-300 rounded-md focus:bg-white focus:outline-none focus:ring-2 focus:ring-teams-500 resize-y"
+                >${escapeHTML(crit.name)}</textarea>
+
+                ${state.pointsEnabled ? `
+                  <div class="flex items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-md px-2.5 py-1">
+                    <label class="text-[11px] font-medium text-slate-500">Weight:</label>
+                    <div class="flex items-center gap-1">
+                      <input
+                        type="number"
+                        min="0"
+                        max="100"
+                        step="any"
+                        aria-label="Weight percentage for criterion ${rIdx + 1}"
+                        value="${crit.weight}"
+                        data-crit-weight="${crit.id}"
+                        class="w-16 text-xs font-bold text-slate-800 bg-white border border-slate-300 rounded px-1.5 py-0.5 text-right focus:outline-none focus:ring-2 focus:ring-teams-500"
+                      />
+                      <span class="text-xs font-semibold text-slate-500">%</span>
+                    </div>
+                  </div>
+                ` : ''}
+              </div>
+            </td>
+        `;
+
+        state.levels.forEach(lvl => {
+          const val = crit.descriptions[lvl.id] || '';
+          bodyHTML += `
+            <td class="p-2.5 border-r border-slate-200 last:border-r-0 align-top">
+              <textarea
+                rows="4"
+                data-cell-crit="${crit.id}"
+                data-cell-lvl="${lvl.id}"
+                placeholder="Describe performance for ${escapeHTML(lvl.name || 'this level')}..."
+                class="w-full min-h-[88px] p-2 text-xs text-slate-700 leading-relaxed bg-transparent hover:bg-slate-50 focus:bg-white border border-transparent hover:border-slate-200 focus:border-teams-500 rounded-lg focus:outline-none focus:ring-2 focus:ring-teams-500/20 transition resize-y"
+              >${escapeHTML(val)}</textarea>
+            </td>
+          `;
+        });
+
+        bodyHTML += `</tr>`;
+      });
+
+      tbody.innerHTML = bodyHTML;
+      attachGridListeners();
+    }
+
+    // =========================================================================
+    // LIVE INPUT BINDINGS (WITHOUT LOSING FOCUS)
+    // =========================================================================
+    function initSafeEventBindings() {
+      const bindInput = (id, handler) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('input', handler);
+      };
+      const bindChange = (id, handler) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('change', handler);
+      };
+
+      bindInput('rubric-title', (e) => {
+        state.title = e.target.value;
+        saveState();
+      });
+
+      bindInput('rubric-total-points', (e) => {
+        state.totalPoints = parseFloat(e.target.value) || 0;
+        updateWeightSummary();
+        saveState();
+      });
+
+      // Level points are rescaled once the person finishes editing Total Points,
+      // not on every keystroke, so typing "5" on the way to "50" does no damage.
+      const totalInput = document.getElementById('rubric-total-points');
+      if (totalInput) {
+        totalInput.addEventListener('focus', () => {
+          totalOnFocus = parseFloat(state.totalPoints) || 0;
+        });
+      }
+      bindChange('rubric-total-points', () => rescaleLevelsToTotal());
+
+      bindInput('rubric-version', (e) => {
+        state.versionTag = e.target.value;
+        saveState();
+      });
+
+      bindInput('rubric-desc', (e) => {
+        state.description = e.target.value;
+        saveState();
+      });
+
+      bindChange('points-toggle', (e) => {
+        state.pointsEnabled = e.target.checked;
+        saveState();
+        renderAll();
+      });
+
+      const importInput = document.getElementById('import-file-input');
+      if (importInput) {
+        importInput.addEventListener('change', (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+
+          const reader = new FileReader();
+          reader.onload = (evt) => {
+            const content = evt.target && evt.target.result ? String(evt.target.result) : '';
+            if (file.name.toLowerCase().endsWith('.json')) {
+              importJSONFile(content);
+            } else {
+              importTeamsCSVFile(content, file.name);
+            }
+            e.target.value = '';
+          };
+          reader.onerror = () => {
+            console.error('FileReader error while importing file:', file.name);
+            showToast('Could not read the selected file.', 'error');
+          };
+          reader.readAsText(file);
+        });
+      }
+    }
+
+    function attachGridListeners() {
+      // Level names
+      document.querySelectorAll('[data-lvl-name]').forEach(el => {
+        el.addEventListener('input', (e) => {
+          const id = e.target.getAttribute('data-lvl-name');
+          const lvl = state.levels.find(l => l.id === id);
+          if (lvl) {
+            lvl.name = e.target.value;
+            saveState();
+          }
+        });
+      });
+
+      // Level points
+      document.querySelectorAll('[data-lvl-points]').forEach(el => {
+        el.addEventListener('input', (e) => {
+          const id = e.target.getAttribute('data-lvl-points');
+          const lvl = state.levels.find(l => l.id === id);
+          if (lvl) {
+            lvl.points = parseFloat(e.target.value) || 0;
+            saveState();
+          }
+        });
+      });
+
+      // Criterion names
+      document.querySelectorAll('[data-crit-name]').forEach(el => {
+        el.addEventListener('input', (e) => {
+          const id = e.target.getAttribute('data-crit-name');
+          const crit = state.criteria.find(c => c.id === id);
+          if (crit) {
+            crit.name = e.target.value;
+            saveState();
+          }
+        });
+      });
+
+      // Criterion weights
+      document.querySelectorAll('[data-crit-weight]').forEach(el => {
+        el.addEventListener('input', (e) => {
+          const id = e.target.getAttribute('data-crit-weight');
+          const crit = state.criteria.find(c => c.id === id);
+          if (crit) {
+            crit.weight = parseFloat(e.target.value) || 0;
+            updateWeightSummary();
+            saveState();
+          }
+        });
+      });
+
+      // Cell descriptions
+      document.querySelectorAll('[data-cell-crit]').forEach(el => {
+        el.addEventListener('input', (e) => {
+          const critId = e.target.getAttribute('data-cell-crit');
+          const lvlId = e.target.getAttribute('data-cell-lvl');
+          const crit = state.criteria.find(c => c.id === critId);
+          if (crit) {
+            crit.descriptions[lvlId] = e.target.value;
+            saveState();
+          }
+        });
+      });
+    }
+
+    // =========================================================================
+    // CSV PARSING & IMPORTING (SUPPORTS TEAMS CSV & JSON)
+    // =========================================================================
+    function parseCSV(text) {
+      const rows = [];
+      let currentRow = [];
+      let currentVal = '';
+      let inQuotes = false;
+
+      // Strip UTF-8 BOM if present
+      if (text.charCodeAt(0) === 0xFEFF) {
+        text = text.slice(1);
+      }
+
+      for (let i = 0; i < text.length; i++) {
+        const char = text[i];
+        const nextChar = text[i + 1];
+
+        if (inQuotes) {
+          if (char === '"' && nextChar === '"') {
+            currentVal += '"';
+            i++;
+          } else if (char === '"') {
+            inQuotes = false;
+          } else {
+            currentVal += char;
+          }
+        } else {
+          if (char === '"') {
+            inQuotes = true;
+          } else if (char === ',') {
+            currentRow.push(currentVal);
+            currentVal = '';
+          } else if (char === '\r' && nextChar === '\n') {
+            currentRow.push(currentVal);
+            rows.push(currentRow);
+            currentRow = [];
+            currentVal = '';
+            i++;
+          } else if (char === '\n' || char === '\r') {
+            currentRow.push(currentVal);
+            rows.push(currentRow);
+            currentRow = [];
+            currentVal = '';
+          } else {
+            currentVal += char;
+          }
+        }
+      }
+      if (currentVal.length > 0 || currentRow.length > 0) {
+        currentRow.push(currentVal);
+        rows.push(currentRow);
+      }
+      return rows.filter(r => r.some(cell => cell.trim() !== ''));
+    }
+
+    function importJSONFile(content) {
+      try {
+        const parsed = JSON.parse(content);
+        if (!parsed.levels || !parsed.criteria) {
+          throw new Error('Invalid JSON rubric structure.');
+        }
+        state = parsed;
+        saveState();
+        renderAll();
+        showToast('Imported JSON rubric backup', 'success');
+      } catch (err) {
+        showToast('Failed to parse JSON file: ' + err.message, 'error');
+      }
+    }
+
+    function importTeamsCSVFile(content, filename) {
+      try {
+        const rows = parseCSV(content);
+        if (rows.length < 2) {
+          throw new Error('CSV file appears to be empty or missing data rows.');
+        }
+
+        // Check for VEX Robotics Journal Rubric layout:
+        // Row 0: banner note ("For the best editing experience...")
+        // Row 2: [Title, TotalPoints]
+        // Row 3: long multi-line summary block
+        // Row 5: ['', Level1, Points1, Level2, Points2, ...]
+        // Followed by [CriterionName, Desc1, '', Desc2, ''] and weight row [Weight]
+        let detectedTitle = '';
+        let detectedTotalPoints = 100;
+        let detectedDesc = '';
+        let detectedVersion = '';
+
+        // Check trailing version tag like 'v.11p'
+        const lastRow = rows[rows.length - 1] || [];
+        if (lastRow.length === 1 && /^v\.\d+/i.test(lastRow[0].trim())) {
+          detectedVersion = lastRow[0].trim();
+        }
+
+        // Detect alternating level + point header row (e.g. ['', 'A', '100', 'B', '80', ...])
+        const altHeaderIdx = rows.findIndex(r => {
+          if (r.length < 5 || r[0].trim() !== '') return false;
+          let pairs = 0;
+          for (let i = 1; i + 1 < r.length; i += 2) {
+            if (r[i].trim() !== '' && !isNaN(parseFloat(r[i + 1]))) {
+              pairs++;
+            }
+          }
+          return pairs >= 2;
+        });
+
+        if (altHeaderIdx !== -1) {
+          const levelRow = rows[altHeaderIdx];
+          const newLevels = [];
+          for (let i = 1; i + 1 < levelRow.length; i += 2) {
+            const lvlName = levelRow[i].trim();
+            const lvlPts = parseFloat(levelRow[i + 1]);
+            if (lvlName !== '' && !isNaN(lvlPts)) {
+              newLevels.push({
+                id: generateId(),
+                name: lvlName,
+                points: lvlPts
+              });
+            }
+          }
+
+          // Extract title & total points from earlier rows if present
+          for (let r = 0; r < altHeaderIdx; r++) {
+            const row = rows[r];
+            const nonEmpty = row.map(c => c.trim()).filter(Boolean);
+            if (nonEmpty.length === 2 && !isNaN(parseFloat(nonEmpty[1])) && !nonEmpty[0].toLowerCase().includes('editing experience')) {
+              detectedTitle = nonEmpty[0];
+              detectedTotalPoints = parseFloat(nonEmpty[1]);
+            } else if (nonEmpty.length === 1 && nonEmpty[0].length > 80) {
+              detectedDesc = nonEmpty[0];
+            }
+          }
+
+          const newCriteria = [];
+          let r = altHeaderIdx + 1;
+          const endIdx = detectedVersion ? rows.length - 1 : rows.length;
+          while (r < endIdx) {
+            const row = rows[r];
+            const firstCell = (row[0] || '').trim();
+            const otherCellsEmpty = row.slice(1).every(c => (c || '').trim() === '');
+
+            // Weight row has a single numeric value in cell 0 and empty remaining cells
+            if (firstCell !== '' && otherCellsEmpty && !isNaN(parseFloat(firstCell)) && newCriteria.length > 0) {
+              newCriteria[newCriteria.length - 1].weight = parseFloat(firstCell);
+              r++;
+              continue;
+            }
+
+            // Criterion row
+            if (firstCell !== '' && !firstCell.toLowerCase().startsWith('for the best editing experience')) {
+              const descriptions = {};
+              newLevels.forEach((lvl, lIdx) => {
+                const descColIdx = 1 + lIdx * 2;
+                descriptions[lvl.id] = row[descColIdx] !== undefined ? row[descColIdx] : '';
+              });
+
+              // Check if next row is a weight row
+              let weight = 0;
+              if (r + 1 < endIdx) {
+                const nextRow = rows[r + 1];
+                const nextFirst = (nextRow[0] || '').trim();
+                const nextOthersEmpty = nextRow.slice(1).every(c => (c || '').trim() === '');
+                if (nextFirst !== '' && nextOthersEmpty && !isNaN(parseFloat(nextFirst))) {
+                  weight = parseFloat(nextFirst);
+                  r++;
+                }
+              }
+
+              newCriteria.push({
+                id: generateId(),
+                name: firstCell,
+                weight,
+                descriptions
+              });
+            }
+            r++;
+          }
+
+          if (newCriteria.length > 0 && newLevels.length > 0) {
+            state = {
+              title: detectedTitle || filename.replace(/\.csv$/i, ''),
+              totalPoints: detectedTotalPoints || 100,
+              versionTag: detectedVersion || 'v.11p',
+              description: detectedDesc,
+              pointsEnabled: true,
+              importedHeaders: null,
+              scaleRanges: defaultScaleRanges(),
+              levels: newLevels,
+              criteria: newCriteria
+            };
+            saveState();
+            renderAll();
+            showToast(`Imported VEX/Teams rubric "${state.title}" (${newCriteria.length} criteria)`, 'success');
+            return;
+          }
+        }
+
+        // Fallback: Standard Teams rubric CSV layout
+        const headers = rows[0].map(h => h.trim());
+        const dataRows = rows.slice(1);
+        const lowerHeaders = headers.map(h => h.toLowerCase());
+
+        const titleIdx = lowerHeaders.findIndex(h => h === 'title' || h === 'rubric title');
+        const descIdx = lowerHeaders.findIndex(h => h === 'description' || h === 'rubric description');
+        const pointsIdx = lowerHeaders.findIndex(h => h.includes('points enabled') || h === 'points');
+        const critIdx = lowerHeaders.findIndex(h => h === 'criterion' || h === 'criteria' || h === 'criterion name');
+        const weightIdx = lowerHeaders.findIndex(h => h.includes('weight'));
+
+        const metaIndices = new Set([titleIdx, descIdx, pointsIdx, critIdx, weightIdx].filter(i => i !== -1));
+        const levelColIndices = [];
+        headers.forEach((h, idx) => {
+          if (!metaIndices.has(idx) && h !== '') {
+            levelColIndices.push(idx);
+          }
+        });
+
+        if (levelColIndices.length === 0) {
+          throw new Error('Could not detect rating level columns in this CSV.');
+        }
+
+        const firstRow = dataRows[0];
+        const importedTitle = titleIdx !== -1 && firstRow[titleIdx] ? firstRow[titleIdx].trim() : filename.replace(/\.csv$/i, '');
+        const importedDesc = descIdx !== -1 && firstRow[descIdx] ? firstRow[descIdx].trim() : '';
+        let importedPointsEnabled = true;
+        if (pointsIdx !== -1 && firstRow[pointsIdx]) {
+          const val = firstRow[pointsIdx].trim().toLowerCase();
+          importedPointsEnabled = val === 'true' || val === 'yes' || val === '1';
+        }
+
+        const newLevels = levelColIndices.map((colIdx, idx) => {
+          const rawHeader = headers[colIdx];
+          const match = rawHeader.match(/^(.*?)\s*\((\d+(?:\.\d+)?)\s*(?:pts|points|%)?\)$/i);
+          if (match) {
+            return {
+              id: generateId(),
+              name: match[1].trim(),
+              points: parseFloat(match[2])
+            };
+          }
+          return {
+            id: generateId(),
+            name: rawHeader,
+            points: Math.max(0, 100 - idx * 20)
+          };
+        });
+
+        let totalWeight = 0;
+        const newCriteria = dataRows.map((row, rIdx) => {
+          const critName = critIdx !== -1 && row[critIdx] ? row[critIdx].trim() : `Criterion ${rIdx + 1}`;
+          let weight = 0;
+          if (weightIdx !== -1 && row[weightIdx]) {
+            weight = parseFloat(row[weightIdx].replace('%', '').trim()) || 0;
+          }
+          totalWeight += weight;
+          const descriptions = {};
+          newLevels.forEach((lvl, lIdx) => {
+            const colIdx = levelColIndices[lIdx];
+            descriptions[lvl.id] = row[colIdx] !== undefined ? row[colIdx] : '';
+          });
+          return {
+            id: generateId(),
+            name: critName,
+            weight,
+            descriptions
+          };
+        });
+
+        state = {
+          title: importedTitle,
+          totalPoints: 100,
+          versionTag: 'v.11p',
+          description: importedDesc,
+          pointsEnabled: importedPointsEnabled,
+          importedHeaders: headers,
+          scaleRanges: defaultScaleRanges(),
+          levels: newLevels,
+          criteria: newCriteria
+        };
+
+        saveState();
+        renderAll();
+        showToast(`Imported "${importedTitle}" (${newCriteria.length} criteria, ${newLevels.length} levels)`, 'success');
+      } catch (err) {
+        showToast('CSV Import Error: ' + err.message, 'error');
+      }
+    }
+
+    // =========================================================================
+    // CSV & JSON EXPORTING (VEX ROBOTICS JOURNAL RUBRIC LAYOUT)
+    // =========================================================================
+    function buildVexTeamsCSVString() {
+      const lines = [];
+
+      // Row 0: Banner note
+      lines.push([escapeCSVField('For the best editing experience, upload this .csv as a rubric in Microsoft Teams.')].join(','));
+      // Row 1: Blank spacer row
+      lines.push('');
+      // Row 2: Rubric Title & Total Points
+      lines.push([
+        escapeCSVField((state.title || '').trim()),
+        escapeCSVField(String(state.totalPoints ?? 100))
+      ].join(','));
+
+      // Row 3: Summary block (if description or criterion breakdown is present)
+      if (state.description && state.description.trim()) {
+        lines.push([escapeCSVField(state.description.trim())].join(','));
+      } else {
+        lines.push('');
+      }
+
+      // Row 4: Blank spacer row
+      lines.push('');
+
+      // Row 5: Level header row ['', Level1, Points1, Level2, Points2, ...]
+      const headerRow = [''];
+      state.levels.forEach(lvl => {
+        headerRow.push((lvl.name || '').trim());
+        headerRow.push(state.pointsEnabled ? String(lvl.points) : '');
+      });
+      lines.push(headerRow.map(escapeCSVField).join(','));
+
+      // Criterion rows followed by weight rows
+      state.criteria.forEach(crit => {
+        const critRow = [(crit.name || '').trim()];
+        state.levels.forEach(lvl => {
+          critRow.push(crit.descriptions[lvl.id] || '');
+          critRow.push('');
+        });
+        lines.push(critRow.map(escapeCSVField).join(','));
+
+        if (state.pointsEnabled) {
+          lines.push([escapeCSVField(String(crit.weight ?? 0))].join(','));
+        }
+      });
+
+      // Optional footer version tag
+      if (state.versionTag && state.versionTag.trim()) {
+        lines.push([escapeCSVField(state.versionTag.trim())].join(','));
+      }
+
+      return lines.join('\r\n');
+    }
+
+    function toggleRawCSVPreview() {
+      const section = document.getElementById('raw-csv-section');
+      const label = document.getElementById('preview-toggle-label');
+      const isHidden = section.classList.contains('hidden');
+      if (isHidden) {
+        section.classList.remove('hidden');
+        label.textContent = 'Hide CSV Preview';
+        updateRawCSVPreview();
+      } else {
+        section.classList.add('hidden');
+        label.textContent = 'Raw CSV Preview';
+      }
+    }
+
+    function updateRawCSVPreview() {
+      const csvText = buildVexTeamsCSVString();
+      const pre = document.getElementById('raw-csv-pre');
+      const countEl = document.getElementById('raw-csv-line-count');
+      if (pre) pre.textContent = csvText;
+      if (countEl) {
+        const lineCount = csvText.split(/\r?\n/).length;
+        countEl.textContent = `(${lineCount} lines)`;
+      }
+    }
+
+    function copyRawCSV() {
+      try {
+        const csvText = buildVexTeamsCSVString();
+        const copied = copyStringToClipboard(csvText);
+        if (copied) {
+          setExportStatus('Copied raw CSV to clipboard', 'success');
+          showToast('Copied raw CSV to clipboard', 'success');
+        } else {
+          selectAllRawCSV();
+          setExportStatus('Select All highlighted CSV text to copy', 'warning');
+          showToast('Highlighted CSV text. Press Ctrl/Cmd+C to copy', 'info');
+        }
+      } catch (err) {
+        console.error('Copy CSV failed:', err);
+        showToast('Could not copy CSV automatically.', 'error');
+      }
+    }
+
+    // ---- Pre-export checks -------------------------------------------------
+    function plural(n, one, many) {
+      return n === 1 ? one : many;
+    }
+
+    function collectExportIssues() {
+      const issues = [];
+
+      if (!state.title || !state.title.trim()) {
+        issues.push({ blocking: true, focusId: 'rubric-title', msg: 'The rubric needs a title.' });
+      }
+
+      const blankLevels = state.levels.filter(l => !(l.name || '').trim()).length;
+      if (blankLevels > 0) {
+        issues.push({ msg: `${blankLevels} rating ${plural(blankLevels, 'column has', 'columns have')} no title.` });
+      }
+
+      const levelNames = state.levels.map(l => (l.name || '').trim().toLowerCase()).filter(Boolean);
+      if (levelNames.some((n, i) => levelNames.indexOf(n) !== i)) {
+        issues.push({ msg: 'Two or more rating columns share the same title.' });
+      }
+
+      const blankCriteria = state.criteria.filter(c => !(c.name || '').trim()).length;
+      if (blankCriteria > 0) {
+        issues.push({ msg: `${blankCriteria} ${plural(blankCriteria, 'criterion has', 'criteria have')} no name.` });
+      }
+
+      if (state.pointsEnabled) {
+        const totalWeight = Math.round(state.criteria.reduce((s, c) => s + (parseFloat(c.weight) || 0), 0) * 100) / 100;
+        if (Math.abs(totalWeight - 100) > 0.01) {
+          issues.push({ blocking: true, focusId: 'normalize-btn', msg: `Criterion weights add up to ${totalWeight}%, but they must total 100%. The Normalize button can fix this.` });
+        }
+      }
+
+      return issues;
+    }
+
+    let issuesReturnFocus = null;
+    let issuesFocusId = null;
+
+    function openIssuesModal(issues) {
+      const blocking = issues.some(i => i.blocking);
+      const intro = document.getElementById('issues-intro');
+      const list = document.getElementById('issues-list');
+      const exportBtn = document.getElementById('issues-export');
+      const fixBtn = document.getElementById('issues-fix');
+      const modal = document.getElementById('issues-modal');
+
+      intro.textContent = blocking
+        ? 'This needs fixing before the file can be exported:'
+        : 'Teams may reject or misread the file. Fix these, or export anyway:';
+      list.innerHTML = issues.map(i => `<li>${escapeHTML(i.msg)}</li>`).join('');
+      exportBtn.classList.toggle('hidden', blocking);
+
+      const withFocus = issues.find(i => i.focusId);
+      issuesFocusId = withFocus ? withFocus.focusId : null;
+      issuesReturnFocus = document.activeElement;
+
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      fixBtn.focus();
+      setExportStatus(`${issues.length} ${plural(issues.length, 'issue', 'issues')} to review before exporting`, 'warning');
+    }
+
+    function closeIssuesModal(goFix) {
+      const modal = document.getElementById('issues-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+
+      let target = null;
+      if (goFix && issuesFocusId) target = document.getElementById(issuesFocusId);
+      if (!target && issuesReturnFocus && document.contains(issuesReturnFocus)) target = issuesReturnFocus;
+      if (target && typeof target.focus === 'function') target.focus();
+      issuesReturnFocus = null;
+      issuesFocusId = null;
+    }
+
+    document.getElementById('issues-fix').addEventListener('click', () => closeIssuesModal(true));
+    document.getElementById('issues-export').addEventListener('click', () => {
+      closeIssuesModal(false);
+      runTeamsExport();
+    });
+    // Keep Tab inside the dialog while it is open.
+    document.getElementById('issues-modal').addEventListener('keydown', (e) => {
+      if (e.key !== 'Tab') return;
+      const buttons = Array.from(document.querySelectorAll('#issues-modal button:not(.hidden)'));
+      if (buttons.length === 0) return;
+      const first = buttons[0];
+      const last = buttons[buttons.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    });
+
+    function exportTeamsCSV() {
+      const issues = collectExportIssues();
+      if (issues.length > 0) {
+        openIssuesModal(issues);
+        return;
+      }
+      runTeamsExport();
+    }
+
+    function runTeamsExport() {
+      try {
+        const csvContent = buildVexTeamsCSVString();
+        const filename = `${sanitizeFilename(state.title)}.csv`;
+        triggerCsvDownload(csvContent, filename);
+      } catch (err) {
+        console.error('Export VEX / Teams CSV failed:', err);
+        setExportStatus('Export error. See console & preview', 'error');
+        showToast('Export failed: ' + err.message, 'error');
+      }
+    }
+
+    function exportReadableCSV() {
+      try {
+        const levelHeaders = state.levels.map(lvl =>
+          state.pointsEnabled ? `${lvl.name} (${lvl.points} pts)` : lvl.name
+        );
+
+        const headers = [
+          'Criterion',
+          ...(state.pointsEnabled ? ['Weight (%)'] : []),
+          ...levelHeaders
+        ];
+
+        const csvLines = [headers.map(escapeCSVField).join(',')];
+
+        state.criteria.forEach(crit => {
+          const row = [
+            (crit.name || '').trim(),
+            ...(state.pointsEnabled ? [crit.weight] : []),
+            ...state.levels.map(lvl => crit.descriptions[lvl.id] || '')
+          ];
+          csvLines.push(row.map(escapeCSVField).join(','));
+        });
+
+        const filename = `${sanitizeFilename(state.title)}_Table.csv`;
+        triggerCsvDownload(csvLines.join('\r\n'), filename);
+      } catch (err) {
+        console.error('Export Excel Table CSV failed:', err);
+        setExportStatus('Table CSV export error', 'error');
+        showToast('Table CSV export failed: ' + err.message, 'error');
+      }
+    }
+
+    function exportJSONBackup() {
+      try {
+        const jsonStr = JSON.stringify(state, null, 2);
+        const filename = `${sanitizeFilename(state.title)}_Backup.json`;
+        const blob = new Blob(['\uFEFF' + jsonStr], { type: 'application/json;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => {
+          try {
+            URL.revokeObjectURL(url);
+          } catch (e) {
+            console.warn('JSON URL revoke warning:', e);
+          }
+        }, 1500);
+        setExportStatus(`Saved backup: ${filename}`, 'success');
+        showToast(`Saved template backup: ${filename}`, 'success');
+      } catch (err) {
+        console.error('JSON backup export failed:', err);
+        setExportStatus('JSON backup error', 'error');
+        showToast('JSON backup failed: ' + err.message, 'error');
+      }
+    }
+
+    // Initial render & safe DOM-ready event wiring (runs exactly once)
+    function initApp() {
+      initSafeEventBindings();
+      renderAll();
+      updateUndoButtons();
+    }
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initApp);
+    } else {
+      initApp();
+    }
+  </script>
+</body>
+</html>

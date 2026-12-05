@@ -102,6 +102,12 @@
       border-color: var(--accent);
       font-weight: 600;
     }
+    #toolButtons button.active {
+      background: var(--bg-input);
+      color: var(--text);
+      border-color: var(--border);
+      font-weight: 400;
+    }
     button.primary {
       background: #0284c7;
       border-color: #38bdf8;
@@ -537,13 +543,15 @@
 <body>
   <header class="toolbar">
     <span class="file-badge" title="Saved bridge design file">File: <strong id="designFileName">unsaved design</strong></span>
-    <div class="tool-group" id="toolButtons">
-      <button data-tool="select" class="active">Select / Move</button>
-      <button data-tool="node">Add Node</button>
-      <button data-tool="member">Add Member</button>
-      <button data-tool="support">Set Support</button>
-      <button data-tool="load">Apply Load</button>
-      <button data-tool="delete" class="danger">Delete</button>
+    <div class="tool-group">
+      <button id="saveDesignBtn">Save Design</button>
+      <button id="saveAsDesignBtn">Save As</button>
+      <button id="loadDesignBtn">Load Design</button>
+      <button id="historyBtn">History</button>
+      <button id="newFileBtn">New File</button>
+      <input type="file" id="loadDesignInput" accept=".json,application/json" hidden="">
+      <span id="fileLinkStatus" style="font-size:11px;opacity:.75;align-self:center">Autosave-to-file unavailable in this browser — Save downloads a copy; work is kept in this browser</span>
+      <button id="clearAllBtn" class="danger">Clear All</button>
     </div>
     <div class="tool-group">
       <label>
@@ -592,19 +600,17 @@
         Deflect
       </label>
     </div>
-    <div class="tool-group">
-      <button id="openCutLayoutBtn" class="primary">Cut Layout</button>
-      <button id="openTestDataBtn" class="primary">Test Data</button>
-      <button id="open3dBtn" class="primary">3D View</button>
-      <button id="saveDesignBtn">Save Design</button>
-      <button id="saveAsDesignBtn">Save As</button>
-      <button id="loadDesignBtn">Load Design</button>
-      <button id="historyBtn">History</button>
-      <button id="newFileBtn">New File</button>
-      <input type="file" id="loadDesignInput" accept=".json,application/json" hidden="">
-      <span id="fileLinkStatus" style="font-size:11px;opacity:.75;align-self:center">Autosave-to-file unavailable in this browser — Save downloads a copy; work is kept in this browser</span>
+    <div class="tool-group" id="toolButtons">
+      <button data-tool="select" class="active">Select / Move</button>
+      <button data-tool="node">Add Node</button>
+      <button data-tool="member">Add Member</button>
+      <button data-tool="support">Set Support</button>
+      <button data-tool="load">Apply Load</button>
       <button id="resetViewBtn">Reset View</button>
-      <button id="clearAllBtn" class="danger">Clear All</button>
+      <button data-tool="delete" class="danger">Delete</button>
+      <button id="openCutLayoutBtn">Cut Layout</button>
+      <button id="openTestDataBtn">Test Data</button>
+      <button id="open3dBtn">3D View</button>
     </div>
   </header>
   <main class="workspace-shell">
@@ -660,7 +666,7 @@
         <div class="section-title" tabindex="0" role="button" aria-expanded="true">New Member Defaults</div>
         <div class="card">
           <div class="field-row">
-            <span>Width (in)</span>
+            <span>Default Body Width (in)</span>
             <input type="number" id="defWidth" step="0.125" min="0.125" max="2" value="0.5">
           </div>
           <div class="field-row">
@@ -681,13 +687,15 @@
               <tr>
                 <th>ID</th>
                 <th>Force (N)</th>
-                <th>Can Hold</th>
+                <th>Hole Tear-Out (both sides)</th>
+                <th>Member Capacity (both sides)</th>
                 <th>% Used</th>
                 <th>Weak Point</th>
               </tr>
             </thead>
-            <tbody id="forceTableBody"><tr><td colspan="5" class="hint" style="text-align:center;">No members yet</td></tr></tbody>
+            <tbody id="forceTableBody"><tr><td colspan="6" class="hint" style="text-align:center;">No members yet</td></tr></tbody>
           </table>
+          <p class="hint">Force is for the whole bridge; capacities combine both truss sides. Tension uses strip capacity, with hole tear-out shown separately; % used reflects the weakest available mode.</p>
         </div>
       </div>
     </aside>
@@ -741,7 +749,7 @@
       <div class="modal-header">
         <div>
           <strong>Break Test Data</strong>
-          <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">All material is 0.125" thick. Click a box to enter break trials.</div>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">0.125" MDF starter values use generic assumptions; they are theoretical, not measured or safety-rated. Replace them with physical break tests.</div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;">
           <button id="testPieceLayoutBtn" type="button">Test Material Generator</button>
@@ -772,11 +780,11 @@
         </div>
         <div class="test-section">
           <h3>Hole Tear-Out Tests</h3>
-          <p class="hint">Pull on a real 0.30" hole until the end fails. End offset measured from hole center to end edge.</p>
+          <p class="hint">Pull on a real 0.30" hole until the end fails. Hole-to-edge distance is measured from the hole edge to the member end edge.</p>
           <div class="test-table-wrap"><table class="test-table" id="holeTestTable"></table></div>
           <div class="test-bar">
-            <input id="newHoleOffsetInput" type="number" step="any" min="0.151" placeholder="new end offset (&gt;0.15&quot;)">
-            <button id="addHoleOffsetBtn">+ Add end offset</button>
+            <input id="newHoleToEdgeDistanceInput" type="number" step="any" min="0.001" placeholder="hole-to-edge distance (in)">
+            <button id="addHoleToEdgeDistanceBtn">+ Add hole-to-edge distance</button>
           </div>
         </div>
         <div class="test-section">
@@ -830,10 +838,9 @@
     const ctx = canvas.getContext("2d");
     const SHEET_THICKNESS = 0.125;
     const MATCH_TOL_IN = 0.01;
-    const HOLE_RADIUS_IN = 0.15;
-
     const MEMBER_HOLE_DIAM_IN = 0.30;
     const MEMBER_HOLE_RADIUS_IN = MEMBER_HOLE_DIAM_IN / 2;
+    const HOLE_RADIUS_IN = MEMBER_HOLE_RADIUS_IN;
     const CROSS_CENTER_W = 0.5;
     const CROSS_TENON_W = 0.25;
     const CROSS_PIN_SLOT_WIDTH = 0.125;
@@ -847,29 +854,65 @@
     const TAPER_PIN_WIDE = 0.18;
     const TAPER_PIN_TIP = 0.03;
     const HOLE_HOWS = ["Split beside hole", "Tore out end", "Tab broke", "Other"];
+    function holeToEdgeDistanceFromCenterOffset(centerOffsetIn) {
+      return centerOffsetIn - MEMBER_HOLE_RADIUS_IN;
+    }
+    function centerOffsetFromHoleToEdgeDistance(distanceIn) {
+      return distanceIn + MEMBER_HOLE_RADIUS_IN;
+    }
+    const MDF_THEORY = {
+      elasticModulusPsi: 500000,
+      compressiveStrengthPsi: 1500,
+      tensileStrengthPsi: 1500,
+      holeShearStrengthPsi: 500
+    };
+    const NEWTONS_PER_POUND_FORCE = 4.4482216152605;
 
     function createDefaultTestData() {
+      const lengths = [3, 6, 9];
+      const widths = [0.25, 0.5, 0.75];
+      const offsets = [0.25, 0.375, 0.5];
+      const note = {
+        compression: "[THEORETICAL MDF] Pinned-end weak-axis Euler buckling (E=500 ksi); not tested.",
+        tension: "[THEORETICAL MDF] Assumed 1,500 psi tensile strength; not tested.",
+        hole: "[THEORETICAL MDF] Assumed 500 psi shear strength; not tested."
+      };
+      const compressionTrials = {};
+      for (const length of lengths) {
+        for (const width of widths) {
+          const secondMoment = width * SHEET_THICKNESS ** 3 / 12;
+          const bucklingLoadLbf = Math.PI ** 2 * MDF_THEORY.elasticModulusPsi * secondMoment / length ** 2;
+          const crushingLoadLbf = MDF_THEORY.compressiveStrengthPsi * width * SHEET_THICKNESS;
+          const loadN = Math.round(Math.min(bucklingLoadLbf, crushingLoadLbf) * NEWTONS_PER_POUND_FORCE);
+          compressionTrials[`${length}|${width}`] = [{ loadN, note: note.compression }];
+        }
+      }
+      const holeTrials = {};
+      for (const offset of offsets) {
+        const shearArea = 2 * (offset - HOLE_RADIUS_IN) * SHEET_THICKNESS;
+        const loadN = Math.round(MDF_THEORY.holeShearStrengthPsi * shearArea * NEWTONS_PER_POUND_FORCE);
+        holeTrials[String(offset)] = [{ loadN, how: "Tore out end", note: note.hole }];
+      }
+      const tensionWidths = [0.25, 0.5];
+      const tensionTrials = {};
+      for (const width of tensionWidths) {
+        const area = width * SHEET_THICKNESS;
+        const loadN = Math.round(MDF_THEORY.tensileStrengthPsi * area * NEWTONS_PER_POUND_FORCE);
+        tensionTrials[String(width)] = [{ loadN, note: note.tension }];
+      }
       return {
         compression: {
-          lengths: [3, 6, 9],
-          widths: [0.25, 0.5, 0.75],
-          trials: {
-            "3|0.5": [{ loadN: 190, note: "" }],
-            "6|0.5": [{ loadN: 52, note: "" }, { loadN: 46, note: "had a knot" }],
-            "9|0.5": [{ loadN: 23, note: "" }]
-          }
+          lengths,
+          widths,
+          trials: compressionTrials
         },
         hole: {
-          offsets: [0.25, 0.375, 0.5],
-          trials: {
-            "0.25": [{ loadN: 195, how: "Tore out end", note: "" }, { loadN: 205, how: "Tore out end", note: "" }]
-          }
+          offsets,
+          trials: holeTrials
         },
         tension: {
-          widths: [0.25, 0.5],
-          trials: {
-            "0.25": [{ loadN: 310, note: "" }, { loadN: 290, note: "" }]
-          }
+          widths: tensionWidths,
+          trials: tensionTrials
         }
       };
     }
@@ -949,7 +992,7 @@
     function designData() {
       return {
         format: "truss-design",
-        version: 2,
+        version: 3,
         nodes: state.nodes,
         members: state.members,
         settings: state.settings,
@@ -968,8 +1011,8 @@
       const data = designData();
       data.nodes = data.nodes.map(n => ({ id: n.id, x: n.x, y: n.y, support: n.support, fx: n.fx, fy: n.fy }));
       data.members = data.members.map(m => {
-        const out = { id: m.id, a: m.a, b: m.b, width: m.width, tensileN: m.tensileN, compressiveN: m.compressiveN };
-        for (const k of ["endOffset", "bodyWidth", "filletR"]) if (m[k] !== undefined) out[k] = m[k];
+        const out = { id: m.id, a: m.a, b: m.b, bodyWidth: m.bodyWidth, endDiameter: m.endDiameter, tensileN: m.tensileN, compressiveN: m.compressiveN };
+        if (m.filletR !== undefined) out.filletR = m.filletR;
         return out;
       });
       return JSON.stringify(data);
@@ -1015,7 +1058,7 @@
             .map(s => ({
               savedAt: typeof s.savedAt === "string" ? s.savedAt : new Date(0).toISOString(),
               format: "truss-design",
-              version: 2,
+              version: 3,
               nodes: s.nodes,
               members: s.members,
               settings: s.settings,
@@ -1199,10 +1242,25 @@
       const wi = findNearIndex(td.compression.widths, wid);
       if (li < 0 || wi < 0) return null;
       const key = `${td.compression.lengths[li]}|${td.compression.widths[wi]}`;
-      const list = (td.compression.trials[key] || [])
-        .map(t => Number(t.loadN))
-        .filter(v => Number.isFinite(v) && v > 0);
-      return avg(list);
+      return avg(getModelTrials(td.compression.trials[key] || [], "compression").map(t => Number(t.loadN)));
+    }
+
+    function isTheoreticalMdfTrial(trial) {
+      return typeof trial.note === "string" && trial.note.startsWith("[THEORETICAL MDF]");
+    }
+
+    function hasTheoreticalMdfEstimate(trials) {
+      return trials.some(isTheoreticalMdfTrial);
+    }
+
+    function getModelTrials(trials, kind) {
+      const valid = trials.filter(t => {
+        const loadN = Number(t.loadN);
+        return Number.isFinite(loadN) && loadN > 0 &&
+          (kind !== "hole" || (t.how !== "Tab broke" && t.how !== "Other"));
+      });
+      const measured = valid.filter(t => !isTheoreticalMdfTrial(t));
+      return measured.length ? measured : valid;
     }
 
     function predictCompression(td, lengthIn, widthIn) {
@@ -1211,7 +1269,15 @@
       }
       const exact = getCompressionCellAverage(td, lengthIn, widthIn);
       if (exact != null) {
-        return { capacityN: exact, status: "tested", reason: "Compression (tested)" };
+        const li = findNearIndex(td.compression.lengths, lengthIn);
+        const wi = findNearIndex(td.compression.widths, widthIn);
+        const key = `${td.compression.lengths[li]}|${td.compression.widths[wi]}`;
+        const theoretical = hasTheoreticalMdfEstimate(getModelTrials(td.compression.trials[key] || [], "compression"));
+        return {
+          capacityN: exact,
+          status: theoretical ? "estimated" : "tested",
+          reason: theoretical ? "Compression (theoretical estimate)" : "Compression (tested)"
+        };
       }
 
       const lengths = [...td.compression.lengths].sort((a, b) => a - b);
@@ -1291,12 +1357,14 @@
         const key = String(off);
         const rawTrials = td.hole.trials[key] || [];
         if (rawTrials.some(t => t.how === "Tab broke")) hasTabBreak = true;
-        const validLoads = rawTrials
-          .filter(t => Number(t.loadN) > 0 && t.how !== "Tab broke" && t.how !== "Other")
-          .map(t => Number(t.loadN));
+        const trials = getModelTrials(rawTrials, "hole");
         const area = 2 * (off - HOLE_RADIUS_IN) * SHEET_THICKNESS;
-        if (validLoads.length > 0 && area > 1e-9) {
-          perOffsetStrengths.push({ offset: off, strengthPsi: avg(validLoads) / area });
+        if (trials.length > 0 && area > 1e-9) {
+          perOffsetStrengths.push({
+            offset: off,
+            strengthPsi: avg(trials.map(t => Number(t.loadN))) / area,
+            theoretical: hasTheoreticalMdfEstimate(trials)
+          });
         }
       }
 
@@ -1314,11 +1382,11 @@
         }
         const s = sorted[0].strengthPsi;
         const cap = s * (2 * (endOffsetIn - HOLE_RADIUS_IN) * SHEET_THICKNESS);
-        return { strengthPsi: s, capacityN: cap, status: "tested", hasTabBreak };
+        return { strengthPsi: s, capacityN: cap, status: sorted[0].theoretical ? "estimated" : "tested", hasTabBreak };
       }
 
       if (endOffsetIn < minOff - MATCH_TOL_IN || endOffsetIn > maxOff + MATCH_TOL_IN) {
-        return { strengthPsi: null, capacityN: null, status: "no-data", hasTabBreak, reason: "No data — Hole offset outside tested range" };
+        return { strengthPsi: null, capacityN: null, status: "no-data", hasTabBreak, reason: "No data — Hole-to-edge distance outside tested range" };
       }
 
       const exact = sorted.find(item => nearlyEqual(item.offset, endOffsetIn));
@@ -1327,7 +1395,7 @@
         return {
           strengthPsi: exact.strengthPsi,
           capacityN: exact.strengthPsi * areaAtOffset,
-          status: "tested",
+          status: exact.theoretical ? "estimated" : "tested",
           hasTabBreak
         };
       }
@@ -1346,12 +1414,14 @@
 
       for (const w of td.tension.widths) {
         const key = String(w);
-        const validLoads = (td.tension.trials[key] || [])
-          .map(t => Number(t.loadN))
-          .filter(v => Number.isFinite(v) && v > 0);
+        const trials = getModelTrials(td.tension.trials[key] || [], "tension");
         const area = w * SHEET_THICKNESS;
-        if (validLoads.length > 0 && area > 1e-9) {
-          perWidthStrengths.push({ width: w, strengthPsi: avg(validLoads) / area });
+        if (trials.length > 0 && area > 1e-9) {
+          perWidthStrengths.push({
+            width: w,
+            strengthPsi: avg(trials.map(t => Number(t.loadN))) / area,
+            theoretical: hasTheoreticalMdfEstimate(trials)
+          });
         }
       }
 
@@ -1368,7 +1438,11 @@
           return { strengthPsi: null, capacityN: null, status: "no-data", reason: "No data — test Tension at this strip width" };
         }
         const s = sorted[0].strengthPsi;
-        return { strengthPsi: s, capacityN: s * stripWidthIn * SHEET_THICKNESS, status: "tested" };
+        return {
+          strengthPsi: s,
+          capacityN: s * stripWidthIn * SHEET_THICKNESS,
+          status: sorted[0].theoretical ? "estimated" : "tested"
+        };
       }
 
       if (stripWidthIn < minW - MATCH_TOL_IN || stripWidthIn > maxW + MATCH_TOL_IN) {
@@ -1380,7 +1454,7 @@
         return {
           strengthPsi: exact.strengthPsi,
           capacityN: exact.strengthPsi * stripWidthIn * SHEET_THICKNESS,
-          status: "tested"
+          status: exact.theoretical ? "estimated" : "tested"
         };
       }
 
@@ -1395,16 +1469,22 @@
     function predictTensionMember(td, endOffsetIn, stripWidthIn, isShaped) {
       const hole = predictHoleStrength(td, endOffsetIn);
       const body = predictBodyStrength(td, stripWidthIn);
+      const capacities = {
+        holeCapacityN: hole.capacityN,
+        holeCapacityStatus: hole.status,
+        bodyTensionCapacityN: body.capacityN,
+        bodyTensionCapacityStatus: body.status
+      };
       const tabWarn = hole.hasTabBreak ? " (Tab break noted)" : "";
 
       if (hole.capacityN == null && body.capacityN == null) {
-        return { capacityN: null, status: "no-data", weakPoint: "No data — run Hole & Tension tests" + tabWarn };
+        return { ...capacities, capacityN: null, status: "no-data", weakPoint: "No data — run Hole & Tension tests" + tabWarn };
       }
       if (hole.capacityN == null) {
-        return { capacityN: null, status: "no-data", weakPoint: hole.reason + tabWarn };
+        return { ...capacities, capacityN: null, status: "no-data", weakPoint: hole.reason + tabWarn };
       }
       if (body.capacityN == null) {
-        return { capacityN: null, status: "no-data", weakPoint: body.reason + tabWarn };
+        return { ...capacities, capacityN: null, status: "no-data", weakPoint: body.reason + tabWarn };
       }
 
       const useHole = hole.capacityN <= body.capacityN;
@@ -1415,6 +1495,7 @@
         : "tested";
 
       return {
+        ...capacities,
         capacityN: cap,
         status: combinedStatus,
         weakPoint: `${modeLabel} (${combinedStatus})${tabWarn}`
@@ -1459,14 +1540,13 @@
       return Math.hypot(b.x - a.x, b.y - a.y);
     }
 
-    const MIN_END_OFFSET = 0.25, MAX_END_OFFSET = 1.5, MIN_BODY_WIDTH = 0.125;
+    const MIN_BODY_WIDTH = 0.125, MAX_BODY_WIDTH = 4, MIN_END_DIAMETER = 0.5, MAX_END_DIAMETER = 3;
     function memberShape(m) {
-      const width = m.width;
-      const chosen = m.endOffset ?? width / 2;
-      const body = Math.min(m.bodyWidth ?? width, 2 * width);
-      const end = Math.max(chosen, body / 2);
+      const body = m.bodyWidth;
+      const endDiameter = Math.max(m.endDiameter, body, MIN_END_DIAMETER);
+      const end = endDiameter / 2;
       const fillet = m.filletR ?? 0;
-      return { width, end, body, fillet, custom: Math.abs(end - width / 2) > 1e-6 || Math.abs(body - width) > 1e-6 };
+      return { end, endDiameter, body, fillet, custom: Math.abs(endDiameter - body) > 1e-6 };
     }
     function memberProfile(m, L) {
       const { end, body, fillet } = memberShape(m);
@@ -1642,7 +1722,8 @@
         id: "M" + state.nextMemberNum++,
         a: nodeAId,
         b: nodeBId,
-        width: Number(state.settings.defaultWidth) || 0.5,
+        bodyWidth: Math.max(MIN_BODY_WIDTH, Number(state.settings.defaultWidth) || 0.5),
+        endDiameter: Math.max(MIN_END_DIAMETER, Number(state.settings.defaultWidth) || 0.5),
         tensileN: Number(state.settings.defaultTensileN) || 500,
         compressiveN: Number(state.settings.defaultCompressiveN) || 300,
         forceN: 0,
@@ -1651,6 +1732,10 @@
         failed: false,
         noData: false,
         canHoldSingleN: null,
+        holeCapacityN: null,
+        holeCapacityStatus: null,
+        bodyTensionCapacityN: null,
+        bodyTensionCapacityStatus: null,
         weakPoint: ""
       };
       state.members.push(member);
@@ -1717,6 +1802,10 @@
           tensile: singleTen,
           compressive: singleComp,
           noData: false,
+          holeCapacityN: null,
+          holeCapacityStatus: null,
+          bodyTensionCapacityN: null,
+          bodyTensionCapacityStatus: null,
           weakPoint: "Typed cap"
         };
       }
@@ -1724,12 +1813,25 @@
       if (forceState === "compression") {
         const compPred = predictCompression(state.testData, L, shape.body);
         if (compPred.capacityN == null) {
-          return { tensile: null, compressive: null, noData: true, weakPoint: compPred.reason };
+          return {
+            tensile: null,
+            compressive: null,
+            noData: true,
+            holeCapacityN: null,
+            holeCapacityStatus: null,
+            bodyTensionCapacityN: null,
+            bodyTensionCapacityStatus: null,
+            weakPoint: compPred.reason
+          };
         }
         return {
           tensile: null,
           compressive: compPred.capacityN,
           noData: false,
+          holeCapacityN: null,
+          holeCapacityStatus: null,
+          bodyTensionCapacityN: null,
+          bodyTensionCapacityStatus: null,
           weakPoint: compPred.reason
         };
       }
@@ -1737,12 +1839,25 @@
       if (forceState === "tension") {
         const tensPred = predictTensionMember(state.testData, shape.end, shape.body, shape.custom);
         if (tensPred.capacityN == null) {
-          return { tensile: null, compressive: null, noData: true, weakPoint: tensPred.weakPoint };
+          return {
+            tensile: null,
+            compressive: null,
+            noData: true,
+            holeCapacityN: tensPred.holeCapacityN,
+            holeCapacityStatus: tensPred.holeCapacityStatus,
+            bodyTensionCapacityN: tensPred.bodyTensionCapacityN,
+            bodyTensionCapacityStatus: tensPred.bodyTensionCapacityStatus,
+            weakPoint: tensPred.weakPoint
+          };
         }
         return {
           tensile: tensPred.capacityN,
           compressive: null,
           noData: false,
+          holeCapacityN: tensPred.holeCapacityN,
+          holeCapacityStatus: tensPred.holeCapacityStatus,
+          bodyTensionCapacityN: tensPred.bodyTensionCapacityN,
+          bodyTensionCapacityStatus: tensPred.bodyTensionCapacityStatus,
           weakPoint: tensPred.weakPoint
         };
       }
@@ -1753,6 +1868,10 @@
         tensile: tensPred.capacityN,
         compressive: compPred.capacityN,
         noData: compPred.capacityN == null && tensPred.capacityN == null,
+        holeCapacityN: tensPred.holeCapacityN,
+        holeCapacityStatus: tensPred.holeCapacityStatus,
+        bodyTensionCapacityN: tensPred.bodyTensionCapacityN,
+        bodyTensionCapacityStatus: tensPred.bodyTensionCapacityStatus,
         weakPoint: tensPred.capacityN != null ? tensPred.weakPoint : compPred.reason
       };
     }
@@ -1772,6 +1891,10 @@
         m.failed = false;
         m.noData = false;
         m.canHoldSingleN = null;
+        m.holeCapacityN = null;
+        m.holeCapacityStatus = null;
+        m.bodyTensionCapacityN = null;
+        m.bodyTensionCapacityStatus = null;
         m.weakPoint = "";
       }
       if (nNodes < 2 || state.members.length < 1) {
@@ -1837,7 +1960,7 @@
         }
         const c = dx / L;
         const s = dy / L;
-        const A = Math.max(1e-6, 2 * m.width * t);
+        const A = Math.max(1e-6, 2 * m.bodyWidth * t);
         const k = (E * A) / L;
         const kLocal = [
           [c * c, c * s, -c * c, -c * s],
@@ -1918,12 +2041,31 @@
         }
 
         const caps = memberCaps(m, m.state);
+        m.holeCapacityN = caps.holeCapacityN;
+        m.holeCapacityStatus = caps.holeCapacityStatus;
+        m.bodyTensionCapacityN = caps.bodyTensionCapacityN;
+        m.bodyTensionCapacityStatus = caps.bodyTensionCapacityStatus;
         if (state.settings.useTestData && caps.noData) {
+          const knownTensionCapacities = m.state === "tension"
+            ? [caps.holeCapacityN, caps.bodyTensionCapacityN].filter(Number.isFinite)
+            : [];
+          const knownTensionCapacity = knownTensionCapacities.length
+            ? 2 * Math.min(...knownTensionCapacities)
+            : null;
           m.noData = true;
-          m.pctCap = 0;
-          m.failed = false;
+          m.pctCap = knownTensionCapacity == null
+            ? 0
+            : Math.abs(forceN) / Math.max(1e-6, knownTensionCapacity) * 100;
+          m.failed = m.pctCap > 100;
           m.canHoldSingleN = null;
-          m.weakPoint = caps.weakPoint;
+          const failedMode = caps.holeCapacityN != null && knownTensionCapacity === 2 * caps.holeCapacityN
+            ? `Hole tear-out (${caps.holeCapacityStatus})`
+            : `Body tension (${caps.bodyTensionCapacityStatus})`;
+          const missingMode = caps.holeCapacityN == null ? "Hole tear-out" : "Body tension";
+          m.weakPoint = m.failed
+            ? `${failedMode} capacity exceeded; ${missingMode} data unavailable`
+            : caps.weakPoint;
+          if (m.failed) failedMembers.push(m.id);
           noDataMembers.push(m.id);
           continue;
         }
@@ -2250,11 +2392,12 @@
 
       const tbody = document.getElementById("forceTableBody");
       if (state.members.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="5" class="hint" style="text-align:center;">No members yet</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" class="hint" style="text-align:center;">No members yet</td></tr>`;
       } else if (!state.solver.valid) {
         tbody.innerHTML = state.members.map(m => `
           <tr>
             <td>${m.id}</td>
+            <td>—</td>
             <td>—</td>
             <td>—</td>
             <td class="zero-text">Unsolved</td>
@@ -2265,24 +2408,44 @@
         tbody.innerHTML = state.members.map(m => {
           const typeWord = m.state === "tension" ? "Tension" : m.state === "compression" ? "Compression" : "Zero";
           const cls = m.state === "tension" ? "tension-text" : m.state === "compression" ? "comp-text" : "zero-text";
+          const holeText = state.settings.useTestData && m.state === "tension"
+            ? m.holeCapacityN != null
+              ? `${Math.round(2 * m.holeCapacityN)} N (${m.holeCapacityStatus})`
+              : "No data"
+            : "—";
+          const memberCapacityText = m.state === "tension"
+            ? state.settings.useTestData
+              ? m.bodyTensionCapacityN != null
+                ? `${Math.round(2 * m.bodyTensionCapacityN)} N (${m.bodyTensionCapacityStatus})`
+                : "No data"
+              : m.canHoldSingleN != null
+                ? `${Math.round(2 * m.canHoldSingleN)} N (manual)`
+                : "—"
+            : m.state === "compression"
+              ? m.canHoldSingleN != null
+                ? `${Math.round(2 * m.canHoldSingleN)} N`
+                : state.settings.useTestData ? "No data" : "—"
+              : "—";
           if (m.noData) {
+            const pctCls = m.failed ? "fail-text" : "nodata-text";
             return `
               <tr>
                 <td><strong>${m.id}</strong></td>
                 <td class="${cls}">${Math.abs(m.forceN).toFixed(1)} <small>${typeWord}</small></td>
-                <td class="nodata-text">No data</td>
-                <td class="nodata-text">—</td>
+                <td>${holeText}</td>
+                <td>${memberCapacityText}</td>
+                <td class="${pctCls}">${m.pctCap > 0 ? `${m.pctCap.toFixed(0)}%${m.failed ? "!" : ""}` : "—"}</td>
                 <td class="nodata-text">${m.weakPoint}</td>
               </tr>
             `;
           }
           const pctCls = m.failed ? "fail-text" : "";
-          const holdText = m.canHoldSingleN != null ? `${Math.round(m.canHoldSingleN)} N` : "—";
           return `
             <tr>
               <td><strong>${m.id}</strong></td>
               <td class="${cls}">${Math.abs(m.forceN).toFixed(1)} <small>${typeWord}</small></td>
-              <td>${holdText}</td>
+              <td>${holeText}</td>
+              <td>${memberCapacityText}</td>
               <td><span class="${pctCls}">${m.pctCap.toFixed(0)}%${m.failed ? "!" : ""}</span></td>
               <td>${m.weakPoint || "—"}</td>
             </tr>
@@ -2376,13 +2539,9 @@
               <span>Total Cut Length</span>
               <strong id="propCutLen">${totalCutLen.toFixed(3)}"</strong>
             </div>
-            <div class="field-row">
-              <span>Width (in)</span>
-              <strong id="propMemberWidthLabel">${m.width.toFixed(3)}"</strong>
-            </div>
-            <input type="range" id="propMemberWidth" min="0.125" max="2" step="0.125" value="${m.width}" style="width:100%" />
-            ${slider("propEnd", "Hole End Offset", Math.min(shape.end, Math.max(MIN_END_OFFSET, shape.body / 2)), Math.max(MAX_END_OFFSET, shape.end), shape.end)}
-            ${slider("propBody", "Body Width", Math.min(MIN_BODY_WIDTH, m.width), 2 * m.width, shape.body)}
+            ${slider("propBodyWidth", "Body Width", Math.min(MIN_BODY_WIDTH, shape.body), Math.max(MAX_BODY_WIDTH, shape.body), shape.body)}
+            ${slider("propEndDiameter", "End Diameter", Math.max(MIN_END_DIAMETER, shape.body), Math.max(MAX_END_DIAMETER, shape.endDiameter), shape.endDiameter)}
+            <div class="field-row"><span>Hole-to-Edge Distance (derived, in)</span><strong id="propHoleToEdgeDistanceLabel">${((shape.endDiameter - MEMBER_HOLE_DIAM_IN) / 2).toFixed(3)}"</strong></div>
             ${slider("propFillet", "Fillet Radius", 0, 1, shape.fillet, shape.end <= shape.body / 2 + 1e-6)}
             <p class="hint" id="propShapeNote"></p>
             <div class="btn-row"><button id="resetShapeBtn">Reset Shape</button></div>
@@ -2406,59 +2565,92 @@
             </div>
           `;
           
-          const widthSlider = document.getElementById("propMemberWidth");
-          const widthLabel = document.getElementById("propMemberWidthLabel");
-          widthSlider.addEventListener("input", e => {
-            m.width = Number(e.target.value);
-            widthLabel.textContent = `${m.width.toFixed(3)}"`;
-            solveTruss();
-            draw();
-            schedulePreview();
-          });
-          widthSlider.addEventListener("change", () => {
-            solveAndUpdate();
-          });
+          const bodySlider = document.getElementById("propBodyWidth");
+          const bodyValue = document.getElementById("propBodyWidthVal");
+          const endDiameterSlider = document.getElementById("propEndDiameter");
+          const endDiameterValue = document.getElementById("propEndDiameterVal");
+          const holeToEdgeDistanceLabel = document.getElementById("propHoleToEdgeDistanceLabel");
+          const filletSlider = document.getElementById("propFillet");
+          const filletValue = document.getElementById("propFilletVal");
           const shapeNote = () => {
             const now = memberShape(m), prof = memberProfile(m, memberLength(m));
             const notes = [];
-            if (now.end <= now.body / 2 + 1e-6) notes.push("Enlarge the end offset or reduce Body Width to use the fillet.");
+            if (now.end <= now.body / 2 + 1e-6) notes.push("Increase End Diameter to create a neck where the fillet can apply.");
             else if (!prof.necked) notes.push("The ends meet in the middle, so there is no narrow body.");
             else if (prof.filletUsed < now.fillet - 1e-6) notes.push(`Fillet limited to ${prof.filletUsed.toFixed(3)}" by member length.`);
             if (state.settings.useTestData && m.weakPoint) notes.push(`Weak point: ${m.weakPoint}.`);
             document.getElementById("propShapeNote").textContent = notes.join(" ");
           };
-          shapeNote();
-          for (const [id, key] of [["propEnd", "endOffset"], ["propBody", "bodyWidth"], ["propFillet", "filletR"]]) {
-            const el = document.getElementById(id);
-            el.addEventListener("input", () => {
-              m[key] = Number(el.value);
-              document.getElementById(id + "Val").value = m[key].toFixed(3);
-              document.getElementById("propCutLen").textContent = `${(memberLength(m) + 2 * memberShape(m).end).toFixed(3)}"`;
-              const live = memberShape(m);
-              if (key === "bodyWidth") {
-                const endEl = document.getElementById("propEnd");
-                endEl.max = Math.max(MAX_END_OFFSET, live.end);
-                endEl.value = live.end;
-                const endBox = document.getElementById("propEndVal");
-                endBox.max = endEl.max;
-                endBox.value = live.end.toFixed(3);
-              }
-              for (const fid of ["propFillet", "propFilletVal"]) document.getElementById(fid).disabled = live.end <= live.body / 2 + 1e-6;
-              solveTruss();
-              shapeNote();
-              draw();
-              schedulePreview();
-            });
-            el.addEventListener("change", solveAndUpdate);
-            document.getElementById(id + "Val").addEventListener("change", e => {
-              const typed = parseFloat(e.target.value);
-              if (Number.isFinite(typed)) m[key] = Math.min(Number(el.max), Math.max(Number(el.min), typed));
-              solveAndUpdate();
-            });
-          }
+          const syncShapeControls = () => {
+            const live = memberShape(m);
+            const holeToEdgeDistance = (live.endDiameter - MEMBER_HOLE_DIAM_IN) / 2;
+            const bodyMin = Math.min(MIN_BODY_WIDTH, live.body);
+            const bodyMax = Math.max(MAX_BODY_WIDTH, live.body);
+            const diameterMax = Math.max(MAX_END_DIAMETER, live.endDiameter);
+            bodySlider.min = bodyValue.min = bodyMin;
+            bodySlider.max = bodyValue.max = bodyMax;
+            bodySlider.value = bodyValue.value = live.body;
+            endDiameterSlider.min = endDiameterValue.min = Math.max(MIN_END_DIAMETER, live.body);
+            endDiameterSlider.max = endDiameterValue.max = diameterMax;
+            endDiameterSlider.value = endDiameterValue.value = live.endDiameter;
+            holeToEdgeDistanceLabel.textContent = `${holeToEdgeDistance.toFixed(3)}"`;
+            document.getElementById("propCutLen").textContent = `${(memberLength(m) + live.endDiameter).toFixed(3)}"`;
+            filletSlider.disabled = filletValue.disabled = live.end <= live.body / 2 + 1e-6;
+            shapeNote();
+          };
+          const setBodyWidth = value => {
+            if (!Number.isFinite(value)) return false;
+            const min = Math.min(MIN_BODY_WIDTH, m.bodyWidth);
+            const max = Math.max(MAX_BODY_WIDTH, m.bodyWidth);
+            m.bodyWidth = Math.min(max, Math.max(min, value));
+            if (m.endDiameter < Math.max(MIN_END_DIAMETER, m.bodyWidth)) m.endDiameter = Math.max(MIN_END_DIAMETER, m.bodyWidth);
+            syncShapeControls();
+            return true;
+          };
+          const setEndDiameter = value => {
+            if (!Number.isFinite(value)) return false;
+            const max = Math.max(MAX_END_DIAMETER, m.endDiameter, m.bodyWidth);
+            m.endDiameter = Math.min(max, Math.max(MIN_END_DIAMETER, m.bodyWidth, value));
+            syncShapeControls();
+            return true;
+          };
+          const updateShapeLive = () => {
+            solveTruss();
+            draw();
+            schedulePreview();
+          };
+          bodySlider.addEventListener("input", () => {
+            if (setBodyWidth(Number(bodySlider.value))) updateShapeLive();
+          });
+          bodySlider.addEventListener("change", solveAndUpdate);
+          bodyValue.addEventListener("change", e => {
+            setBodyWidth(parseFloat(e.target.value));
+            solveAndUpdate();
+          });
+          endDiameterSlider.addEventListener("input", () => {
+            if (setEndDiameter(Number(endDiameterSlider.value))) updateShapeLive();
+          });
+          endDiameterSlider.addEventListener("change", solveAndUpdate);
+          endDiameterValue.addEventListener("change", e => {
+            setEndDiameter(parseFloat(e.target.value));
+            solveAndUpdate();
+          });
+          filletSlider.addEventListener("input", () => {
+            m.filletR = Number(filletSlider.value);
+            filletValue.value = m.filletR.toFixed(3);
+            syncShapeControls();
+            updateShapeLive();
+          });
+          filletSlider.addEventListener("change", solveAndUpdate);
+          filletValue.addEventListener("change", e => {
+            const typed = parseFloat(e.target.value);
+            if (Number.isFinite(typed)) m.filletR = Math.min(1, Math.max(0, typed));
+            solveAndUpdate();
+          });
+          syncShapeControls();
           document.getElementById("resetShapeBtn").addEventListener("click", () => {
-            delete m.endOffset;
-            delete m.bodyWidth;
+            m.bodyWidth = 0.5;
+            m.endDiameter = 0.5;
             delete m.filletR;
             solveAndUpdate();
           });
@@ -2494,16 +2686,19 @@
 
     function trialStatsText(trials, kind) {
       if (!trials || !trials.length) return "No trials recorded yet.";
-      const counted = trials.filter(t => {
-        const v = Number(t.loadN);
-        if (!(Number.isFinite(v) && v > 0)) return false;
-        if (kind === "hole" && (t.how === "Tab broke" || t.how === "Other")) return false;
-        return true;
-      });
+      const modelKind = kind === "comp" ? "compression" : kind;
+      const counted = getModelTrials(trials, modelKind);
       if (!counted.length) return `${trials.length} trial(s) recorded; 0 counted for average.`;
       const loads = counted.map(t => Number(t.loadN));
       const mean = avg(loads);
-      return `Counted ${loads.length} of ${trials.length} trial(s): average ${Math.round(mean).toLocaleString()} N, min ${Math.round(Math.min(...loads)).toLocaleString()} N, max ${Math.round(Math.max(...loads)).toLocaleString()} N.`;
+      if (hasTheoreticalMdfEstimate(counted)) {
+        return `Theoretical estimate: ${Math.round(mean).toLocaleString()} N (not measured).`;
+      }
+      const ignoredEstimates = trials.filter(isTheoreticalMdfTrial).length;
+      const ignoredNote = ignoredEstimates
+        ? `; ${ignoredEstimates} theoretical placeholder(s) ignored`
+        : "";
+      return `Counted ${loads.length} of ${trials.length} trial(s): average ${Math.round(mean).toLocaleString()} N, min ${Math.round(Math.min(...loads)).toLocaleString()} N, max ${Math.round(Math.max(...loads)).toLocaleString()} N${ignoredNote}.`;
     }
 
     function renderTrialRows() {
@@ -2513,12 +2708,14 @@
       if (!activeTrialCtx) return;
       const { kind, key, label } = activeTrialCtx;
       document.getElementById("trialDialogTitle").textContent = label;
-      document.getElementById("trialDialogSub").textContent = "One row per piece broken. Load in newtons.";
 
       let list;
       if (kind === "comp") list = state.testData.compression.trials[key] ?? (state.testData.compression.trials[key] = []);
       else if (kind === "hole") list = state.testData.hole.trials[key] ?? (state.testData.hole.trials[key] = []);
       else list = state.testData.tension.trials[key] ?? (state.testData.tension.trials[key] = []);
+      document.getElementById("trialDialogSub").textContent = hasTheoreticalMdfEstimate(list)
+        ? "Theoretical placeholder only—not a physical trial. Replace or remove it when entering test results."
+        : "One row per piece broken. Load in newtons.";
 
       list.forEach((tr, idx) => {
         const row = document.createElement("div");
@@ -2534,6 +2731,10 @@
         loadInput.addEventListener("input", () => {
           const parsed = parseFloat(loadInput.value);
           tr.loadN = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+          if (hasTheoreticalMdfEstimate([tr])) {
+            tr.note = "";
+            noteInput.value = "";
+          }
           markTestsDirty();
           document.getElementById("trialDialogStats").textContent = trialStatsText(list, kind);
         });
@@ -2605,7 +2806,15 @@
         const topB = document.createElement("b");
         topB.textContent = countedLoads.length ? `${Math.round(avg(countedLoads)).toLocaleString()} N` : "not used";
         const subSmall = document.createElement("small");
-        subSmall.textContent = `${allLoads.length} ${allLoads.length === 1 ? "trial" : "trials"}`;
+        const estimateCount = allLoads.filter(isTheoreticalMdfTrial).length;
+        const measuredCount = allLoads.length - estimateCount;
+        if (estimateCount && measuredCount) {
+          subSmall.textContent = `${measuredCount} trial(s) + ${estimateCount} estimate(s)`;
+        } else if (estimateCount) {
+          subSmall.textContent = `${estimateCount} theoretical estimate(s)`;
+        } else {
+          subSmall.textContent = `${allLoads.length} ${allLoads.length === 1 ? "trial" : "trials"}`;
+        }
         btn.appendChild(topB);
         btn.appendChild(subSmall);
       }
@@ -2648,11 +2857,11 @@
       holeTbl.textContent = "";
       const hHead = document.createElement("tr");
       const hCorner = document.createElement("th");
-      hCorner.textContent = "End offset →";
+      hCorner.textContent = "Hole-to-edge distance →";
       hHead.appendChild(hCorner);
       td.hole.offsets.forEach(off => {
         const th = document.createElement("th");
-        th.textContent = `${off}"`;
+        th.textContent = `${holeToEdgeDistanceFromCenterOffset(off).toFixed(3)}"`;
         hHead.appendChild(th);
       });
       holeTbl.appendChild(hHead);
@@ -2663,7 +2872,8 @@
       td.hole.offsets.forEach(off => {
         const tdCell = document.createElement("td");
         const key = String(off);
-        makeCellButton(tdCell, "hole", key, `Hole tear-out: ${off}" offset`, td.hole.trials[key]);
+        const distance = holeToEdgeDistanceFromCenterOffset(off);
+        makeCellButton(tdCell, "hole", key, `Hole tear-out: ${distance.toFixed(3)}" hole-to-edge distance`, td.hole.trials[key]);
         hRow.appendChild(tdCell);
       });
       holeTbl.appendChild(hRow);
@@ -2696,7 +2906,7 @@
       const totalHole = Object.values(td.hole.trials).reduce((s, a) => s + a.length, 0);
       const totalTens = Object.values(td.tension.trials).reduce((s, a) => s + a.length, 0);
       document.getElementById("testDataStatusText").textContent =
-        `Recorded trials: ${totalComp} compression, ${totalHole} hole tear-out, ${totalTens} tension.`;
+        `Data entries: ${totalComp} compression, ${totalHole} hole tear-out, ${totalTens} tension.`;
     }
 
     function generateTensionTestSvg(width=0.5){
@@ -2713,19 +2923,21 @@
     function generateCompressionTestSvg(length=3,width=0.5){
       return `<svg viewBox="0 0 400 120"><text x="200" y="20" text-anchor="middle">Compression Test</text><rect x="80" y="35" width="240" height="50" fill="none" stroke="black"/><text x="200" y="105" text-anchor="middle">${length}" × ${width}"</text></svg>`;
     }
-    function generateHoleTearoutSvg(offset=0.25){
+    function generateHoleTearoutSvg(centerOffsetIn=0.25){
       // Match the bridge-member end profile: a circular end centered on the
       // pin hole, blending into a straight-sided member body.
-      const endOffset = Math.max(0.25, Number(offset) || 0.25);
+      const endOffset = Math.max(MEMBER_HOLE_RADIUS_IN + 0.001, Number(centerOffsetIn) || 0.25);
+      const holeToEdgeDistance = holeToEdgeDistanceFromCenterOffset(endOffset);
       const cx = 100, cy = 62;
       const scale = 60; // SVG units per inch
       const endR = endOffset * scale;
-      const bodyHalf = 0.25 * scale;
       const holeR = MEMBER_HOLE_RADIUS_IN * scale;
+      const bodyHalf = Math.min(0.25 * scale, endR);
       const joinX = cx + Math.sqrt(Math.max(0, endR * endR - bodyHalf * bodyHalf));
       const top = cy - bodyHalf, bottom = cy + bodyHalf;
+      const outerEdgeX = cx - endR, holeEdgeX = cx - holeR;
       const right = 340;
-      return `<svg viewBox="0 0 400 130"><text x="200" y="20" text-anchor="middle">Hole Tear-Out Test</text><path d="M ${joinX.toFixed(2)} ${top} A ${endR.toFixed(2)} ${endR.toFixed(2)} 0 1 0 ${joinX.toFixed(2)} ${bottom} L ${right} ${bottom} L ${right} ${top} Z" fill="none" stroke="black" stroke-width="1.5"/><circle cx="${cx}" cy="${cy}" r="${holeR}" fill="none" stroke="black" stroke-width="1.5"/><line x1="${(cx-endR).toFixed(2)}" y1="104" x2="${cx}" y2="104" stroke="black"/><line x1="${(cx-endR).toFixed(2)}" y1="99" x2="${(cx-endR).toFixed(2)}" y2="109" stroke="black"/><line x1="${cx}" y1="99" x2="${cx}" y2="109" stroke="black"/><text x="${(cx-endR/2).toFixed(2)}" y="122" text-anchor="middle">${endOffset}" offset</text></svg>`;
+      return `<svg viewBox="0 0 400 130"><text x="200" y="20" text-anchor="middle">Hole Tear-Out Test</text><path d="M ${joinX.toFixed(2)} ${top} A ${endR.toFixed(2)} ${endR.toFixed(2)} 0 1 0 ${joinX.toFixed(2)} ${bottom} L ${right} ${bottom} L ${right} ${top} Z" fill="none" stroke="black" stroke-width="1.5"/><circle cx="${cx}" cy="${cy}" r="${holeR}" fill="none" stroke="black" stroke-width="1.5"/><line x1="${outerEdgeX.toFixed(2)}" y1="104" x2="${holeEdgeX.toFixed(2)}" y2="104" stroke="black"/><line x1="${outerEdgeX.toFixed(2)}" y1="99" x2="${outerEdgeX.toFixed(2)}" y2="109" stroke="black"/><line x1="${holeEdgeX.toFixed(2)}" y1="99" x2="${holeEdgeX.toFixed(2)}" y2="109" stroke="black"/><text x="${((outerEdgeX + holeEdgeX) / 2).toFixed(2)}" y="122" text-anchor="middle">${holeToEdgeDistance.toFixed(3)}" hole-to-edge</text></svg>`;
     }
 
     function sanitizeFormulaCell(val) {
@@ -2743,14 +2955,18 @@
     }
 
     function exportTestDataCSV() {
-      const rows = [["test_type", "dim1", "dim2", "load_N", "how_broke", "note"]];
+      const rows = [
+        ["test_type", "dim1", "dim2", "load_N", "how_broke", "note"],
+        ["meta", "hole_distance_basis", "hole-edge-to-end-edge"]
+      ];
       const td = state.testData;
       for (const [key, list] of Object.entries(td.compression.trials || {})) {
         const [l, w] = key.split("|");
         for (const t of list) rows.push(["compression", l, w, t.loadN ?? "", "", t.note ?? ""]);
       }
       for (const [key, list] of Object.entries(td.hole.trials || {})) {
-        for (const t of list) rows.push(["hole", key, "", t.loadN ?? "", t.how ?? "", t.note ?? ""]);
+        const distance = holeToEdgeDistanceFromCenterOffset(Number(key));
+        for (const t of list) rows.push(["hole", distance, "", t.loadN ?? "", t.how ?? "", t.note ?? ""]);
       }
       for (const [key, list] of Object.entries(td.tension.trials || {})) {
         for (const t of list) rows.push(["tension", key, "", t.loadN ?? "", "", t.note ?? ""]);
@@ -2804,6 +3020,11 @@
       const rows = parseCSVRows(csvText);
       if (!rows.length) throw new Error("CSV file is empty.");
       const startIdx = rows[0][0]?.trim().toLowerCase() === "test_type" ? 1 : 0;
+      const holeDistanceBasis = rows.some(row =>
+        row[0]?.trim().toLowerCase() === "meta" &&
+        row[1]?.trim().toLowerCase() === "hole_distance_basis" &&
+        row[2]?.trim().toLowerCase() === "hole-edge-to-end-edge"
+      ) ? "hole-edge-to-end-edge" : "center-to-end-edge";
       const replaceMode = confirm("Click OK to REPLACE existing test data, or Cancel to ADD to existing test data.");
       const target = replaceMode
         ? { compression: { lengths: [], widths: [], trials: {} }, hole: { offsets: [], trials: {} }, tension: { widths: [], trials: {} } }
@@ -2832,9 +3053,13 @@
           const key = `${d1}|${d2}`;
           target.compression.trials[key] ??= [];
           target.compression.trials[key].push({ loadN, note });
-        } else if (kind === "hole" && d1 > HOLE_RADIUS_IN) {
-          addUniqueSorted(target.hole.offsets, d1);
-          const key = String(d1);
+        } else if (kind === "hole") {
+          const centerOffset = holeDistanceBasis === "hole-edge-to-end-edge"
+            ? centerOffsetFromHoleToEdgeDistance(d1)
+            : d1;
+          if (!(centerOffset > HOLE_RADIUS_IN)) continue;
+          addUniqueSorted(target.hole.offsets, centerOffset);
+          const key = String(centerOffset);
           target.hole.trials[key] ??= [];
           target.hole.trials[key].push({ loadN, how, note });
         } else if (kind === "tension" && d1 > 0) {
@@ -3708,11 +3933,11 @@
       draw();
     }, { passive: false });
 
-    document.querySelectorAll("#toolButtons button").forEach(btn => {
+    document.querySelectorAll("#toolButtons button[data-tool]").forEach(btn => {
       btn.addEventListener("click", () => {
         state.ui.tool = btn.dataset.tool;
         state.ui.memberStartNodeId = null;
-        document.querySelectorAll("#toolButtons button").forEach(b => b.classList.remove("active"));
+        document.querySelectorAll("#toolButtons button[data-tool]").forEach(b => b.classList.remove("active"));
         btn.classList.add("active");
         draw();
       });
@@ -3828,7 +4053,7 @@
     });
 
     document.getElementById("defWidth").addEventListener("change", e => {
-      state.settings.defaultWidth = Math.max(0.01, Number(e.target.value) || 0.5);
+      state.settings.defaultWidth = Math.max(MIN_BODY_WIDTH, Number(e.target.value) || 0.5);
     });
     document.getElementById("defTensile").addEventListener("change", e => {
       state.settings.defaultTensileN = Math.max(1, Number(e.target.value) || 500);
@@ -3886,11 +4111,12 @@
       }
       inp.value = "";
     });
-    document.getElementById("addHoleOffsetBtn").addEventListener("click", () => {
-      const inp = document.getElementById("newHoleOffsetInput");
-      const v = parseFloat(inp.value);
-      if (Number.isFinite(v) && v > HOLE_RADIUS_IN && !state.testData.hole.offsets.some(x => Math.abs(x - v) < 1e-6)) {
-        state.testData.hole.offsets.push(v);
+    document.getElementById("addHoleToEdgeDistanceBtn").addEventListener("click", () => {
+      const inp = document.getElementById("newHoleToEdgeDistanceInput");
+      const distance = parseFloat(inp.value);
+      const centerOffset = centerOffsetFromHoleToEdgeDistance(distance);
+      if (Number.isFinite(distance) && distance > 0 && !state.testData.hole.offsets.some(x => Math.abs(x - centerOffset) < 1e-6)) {
+        state.testData.hole.offsets.push(centerOffset);
         state.testData.hole.offsets.sort((a, b) => a - b);
         markTestsDirty();
         renderTestDataModal();
@@ -3917,6 +4143,9 @@
         : kind === "hole"
           ? (state.testData.hole.trials[key] ??= [])
           : (state.testData.tension.trials[key] ??= []);
+      for (let i = bucket.length - 1; i >= 0; i--) {
+        if (hasTheoreticalMdfEstimate([bucket[i]])) bucket.splice(i, 1);
+      }
       const entry = kind === "hole" ? { loadN: 0, how: HOLE_HOWS[0], note: "" } : { loadN: 0, note: "" };
       bucket.push(entry);
       markTestsDirty();
@@ -4026,7 +4255,7 @@
 
       const hole = raw.hole ?? { offsets: [], trials: {} };
       check(hole && typeof hole === "object" && Array.isArray(hole.offsets) && hole.trials && typeof hole.trials === "object", "Invalid hole tear-out test structure.");
-      const offsets = hole.offsets.map(v => { check(num(v) > HOLE_RADIUS_IN, "Hole end offset must exceed 0.15\"."); return v; });
+      const offsets = hole.offsets.map(v => { check(num(v) > HOLE_RADIUS_IN, "Hole center-to-edge offset must exceed the hole radius."); return v; });
       const holeTrials = {};
       for (const [k, arr] of Object.entries(hole.trials)) {
         check(typeof k === "string" && Array.isArray(arr), "Invalid hole trial bucket.");
@@ -4142,10 +4371,22 @@
       const members = data.members.map(m => {
         check(m && /^M\d+$/.test(m.id) && !memberIds.has(m.id) && nodeIds.has(m.a) && nodeIds.has(m.b) && m.a !== m.b);
         memberIds.add(m.id);
-        check(num(m.width) > 0 && num(m.tensileN) > 0 && num(m.compressiveN) > 0);
-        for (const key of ["endOffset", "bodyWidth"]) if (m[key] !== undefined) check(num(m[key]) > 0);
+        const legacyWidth = num(m.width ?? m.bodyWidth);
+        const bodyWidth = m.endDiameter === undefined
+          ? Math.min(num(m.bodyWidth ?? legacyWidth), 2 * legacyWidth)
+          : num(m.bodyWidth ?? m.width);
+        check(bodyWidth > 0 && num(m.tensileN) > 0 && num(m.compressiveN) > 0);
+        const legacyEndOffset = m.endOffset === undefined ? legacyWidth / 2 : num(m.endOffset);
+        check(legacyEndOffset > 0);
+        const endDiameter = m.endDiameter === undefined
+          ? Math.max(MIN_END_DIAMETER, 2 * Math.max(legacyEndOffset, bodyWidth / 2))
+          : num(m.endDiameter);
+        check(endDiameter >= Math.max(MIN_END_DIAMETER, bodyWidth), "End Diameter cannot be smaller than Body Width or 0.5 inches.");
         if (m.filletR !== undefined) check(num(m.filletR) >= 0);
-        return { ...m, forceN: 0, pctCap: 0, state: "zero", failed: false, noData: false, canHoldSingleN: null, weakPoint: "" };
+        const member = { ...m, bodyWidth, endDiameter };
+        delete member.width;
+        delete member.endOffset;
+        return { ...member, forceN: 0, pctCap: 0, state: "zero", failed: false, noData: false, canHoldSingleN: null, weakPoint: "" };
       });
 
       const validatedTestData = validateAndCloneTestData(data.testData, check, num);
@@ -4165,6 +4406,7 @@
         if (key === "supportToolType" && !["pin", "roller", "none"].includes(v)) continue;
         nextSettings[key] = v;
       }
+      nextSettings.defaultWidth = Math.max(MIN_BODY_WIDTH, Number(nextSettings.defaultWidth) || 0.5);
       nextSettings.gridSize = Math.min(11, Math.max(0.05, nextSettings.gridSize));
       nextSettings.boardCount = Math.max(1, Math.round(nextSettings.boardCount));
       nextSettings.partSpacing = Math.min(1, Math.max(0, Number(nextSettings.partSpacing) || 0));
@@ -4322,7 +4564,8 @@
         id: `M${i + 1}`,
         a: state.nodes[a].id,
         b: state.nodes[b].id,
-        width: Number(state.settings.defaultWidth) || 0.5,
+        bodyWidth: Math.max(MIN_BODY_WIDTH, Number(state.settings.defaultWidth) || 0.5),
+        endDiameter: Math.max(MIN_END_DIAMETER, Number(state.settings.defaultWidth) || 0.5),
         tensileN: Number(state.settings.defaultTensileN) || 500,
         compressiveN: Number(state.settings.defaultCompressiveN) || 300,
         forceN: 0, state: "zero", pctCap: 0, failed: false,
@@ -4662,7 +4905,7 @@
         <button id="tplClose" type="button">Close</button>
       </div>
       <div class="tpl-body">
-        <div class="tpl-groups" id="tplGroups"><section class="tpl-group"><h3>Tension</h3><div class="tpl-card-grid"><label class="tpl-card" data-id="t0p125"><div class="tpl-card-top"><input class="tpl-select" type="checkbox"><div><div class="tpl-card-title">0.125 in coupon</div><div class="tpl-card-sub">Dogbone tension coupon<br><span style="color:#f59e0b">No results entered yet</span></div></div></div><div class="tpl-preview"><svg viewBox="0 0 400 120"><text x="200" y="20" text-anchor="middle">Tension Test</text><path d="M40 40 L120 40 C140 40 140 55 160 55 L240 55 C260 55 260 40 280 40 L360 40 L360 80 L280 80 C260 80 260 65 240 65 L160 65 C140 65 140 80 120 80 L40 80 Z" fill="none" stroke="black" stroke-linejoin="round"></path><text x="200" y="105" text-anchor="middle">4.0" specimen</text></svg></div><div class="tpl-qty-row"><span>Quantity</span><input class="tpl-qty" type="number" min="1" max="200" step="1" value="3"></div></label><label class="tpl-card" data-id="t0p25"><div class="tpl-card-top"><input class="tpl-select" type="checkbox"><div><div class="tpl-card-title">0.25 in coupon</div><div class="tpl-card-sub">Dogbone tension coupon<br><span style="color:#22c55e">Recorded results</span></div></div></div><div class="tpl-preview"><svg viewBox="0 0 400 120"><text x="200" y="20" text-anchor="middle">Tension Test</text><path d="M40 40 L120 40 C140 40 140 50 160 50 L240 50 C260 50 260 40 280 40 L360 40 L360 80 L280 80 C260 80 260 70 240 70 L160 70 C140 70 140 80 120 80 L40 80 Z" fill="none" stroke="black" stroke-linejoin="round"></path><text x="200" y="105" text-anchor="middle">4.0" specimen</text></svg></div><div class="tpl-qty-row"><span>Quantity</span><input class="tpl-qty" type="number" min="1" max="200" step="1" value="3"></div></label><label class="tpl-card" data-id="t0p5"><div class="tpl-card-top"><input class="tpl-select" type="checkbox"><div><div class="tpl-card-title">0.5 in coupon</div><div class="tpl-card-sub">Plain strip tension test<br><span style="color:#f59e0b">No results entered yet</span></div></div></div><div class="tpl-preview"><svg viewBox="0 0 400 120"><text x="200" y="20" text-anchor="middle">Tension Test</text><rect x="40" y="40.0" width="320" height="40.0" fill="none" stroke="black"></rect><text x="200" y="105" text-anchor="middle">4.0" specimen</text></svg></div><div class="tpl-qty-row"><span>Quantity</span><input class="tpl-qty" type="number" min="1" max="200" step="1" value="3"></div></label></div></section><section class="tpl-group"><h3>Compression</h3><div class="tpl-card-grid"><label class="tpl-card" data-id="c3x0p25"><div class="tpl-card-top"><input class="tpl-select" type="checkbox"><div><div class="tpl-card-title">3 in x 0.25 in</div><div class="tpl-card-sub">Compression column<br><span style="color:#f59e0b">No results entered yet</span></div></div></div><div class="tpl-preview"><svg viewBox="0 0 400 120"><text x="200" y="20" text-anchor="middle">Compression Test</text><rect x="80" y="35" width="240" height="50" fill="none" stroke="black"></rect><text x="200" y="105" text-anchor="middle">3" × 0.25"</text></svg></div><div class="tpl-qty-row"><span>Quantity</span><input class="tpl-qty" type="number" min="1" max="200" step="1" value="3"></div></label><label class="tpl-card" data-id="c3x0p5"><div class="tpl-card-top"><input class="tpl-select" type="checkbox"><div><div class="tpl-card-title">3 in x 0.5 in</div><div class="tpl-card-sub">Compression column<br><span style="color:#22c55e">Recorded results</span></div></div></div><div class="tpl-preview"><svg viewBox="0 0 400 120"><text x="200" y="20" text-anchor="middle">Compression Test</text><rect x="80" y="35" width="240" height="50" fill="none" stroke="black"></rect><text x="200" y="105" text-anchor="middle">3" × 0.5"</text></svg></div><div class="tpl-qty-row"><span>Quantity</span><input class="tpl-qty" type="number" min="1" max="200" step="1" value="3"></div></label><label class="tpl-card" data-id="c3x0p75"><div class="tpl-card-top"><input class="tpl-select" type="checkbox"><div><div class="tpl-card-title">3 in x 0.75 in</div><div class="tpl-card-sub">Compression column<br><span style="color:#f59e0b">No results entered yet</span></div></div></div><div class="tpl-preview"><svg viewBox="0 0 400 120"><text x="200" y="20" text-anchor="middle">Compression Test</text><rect x="80" y="35" width="240" height="50" fill="none" stroke="black"></rect><text x="200" y="105" text-anchor="middle">3" × 0.75"</text></svg></div><div class="tpl-qty-row"><span>Quantity</span><input class="tpl-qty" type="number" min="1" max="200" step="1" value="3"></div></label><label class="tpl-card" data-id="c6x0p25"><div class="tpl-card-top"><input class="tpl-select" type="checkbox"><div><div class="tpl-card-title">6 in x 0.25 in</div><div class="tpl-card-sub">Compression column<br><span style="color:#f59e0b">No results entered yet</span></div></div></div><div class="tpl-preview"><svg viewBox="0 0 400 120"><text x="200" y="20" text-anchor="middle">Compression Test</text><rect x="80" y="35" width="240" height="50" fill="none" stroke="black"></rect><text x="200" y="105" text-anchor="middle">6" × 0.25"</text></svg></div><div class="tpl-qty-row"><span>Quantity</span><input class="tpl-qty" type="number" min="1" max="200" step="1" value="3"></div></label><label class="tpl-card" data-id="c6x0p5"><div class="tpl-card-top"><input class="tpl-select" type="checkbox"><div><div class="tpl-card-title">6 in x 0.5 in</div><div class="tpl-card-sub">Compression column<br><span style="color:#22c55e">Recorded results</span></div></div></div><div class="tpl-preview"><svg viewBox="0 0 400 120"><text x="200" y="20" text-anchor="middle">Compression Test</text><rect x="80" y="35" width="240" height="50" fill="none" stroke="black"></rect><text x="200" y="105" text-anchor="middle">6" × 0.5"</text></svg></div><div class="tpl-qty-row"><span>Quantity</span><input class="tpl-qty" type="number" min="1" max="200" step="1" value="3"></div></label><label class="tpl-card" data-id="c6x0p75"><div class="tpl-card-top"><input class="tpl-select" type="checkbox"><div><div class="tpl-card-title">6 in x 0.75 in</div><div class="tpl-card-sub">Compression column<br><span style="color:#f59e0b">No results entered yet</span></div></div></div><div class="tpl-preview"><svg viewBox="0 0 400 120"><text x="200" y="20" text-anchor="middle">Compression Test</text><rect x="80" y="35" width="240" height="50" fill="none" stroke="black"></rect><text x="200" y="105" text-anchor="middle">6" × 0.75"</text></svg></div><div class="tpl-qty-row"><span>Quantity</span><input class="tpl-qty" type="number" min="1" max="200" step="1" value="3"></div></label><label class="tpl-card" data-id="c9x0p25"><div class="tpl-card-top"><input class="tpl-select" type="checkbox"><div><div class="tpl-card-title">9 in x 0.25 in</div><div class="tpl-card-sub">Compression column<br><span style="color:#f59e0b">No results entered yet</span></div></div></div><div class="tpl-preview"><svg viewBox="0 0 400 120"><text x="200" y="20" text-anchor="middle">Compression Test</text><rect x="80" y="35" width="240" height="50" fill="none" stroke="black"></rect><text x="200" y="105" text-anchor="middle">9" × 0.25"</text></svg></div><div class="tpl-qty-row"><span>Quantity</span><input class="tpl-qty" type="number" min="1" max="200" step="1" value="3"></div></label><label class="tpl-card" data-id="c9x0p5"><div class="tpl-card-top"><input class="tpl-select" type="checkbox"><div><div class="tpl-card-title">9 in x 0.5 in</div><div class="tpl-card-sub">Compression column<br><span style="color:#22c55e">Recorded results</span></div></div></div><div class="tpl-preview"><svg viewBox="0 0 400 120"><text x="200" y="20" text-anchor="middle">Compression Test</text><rect x="80" y="35" width="240" height="50" fill="none" stroke="black"></rect><text x="200" y="105" text-anchor="middle">9" × 0.5"</text></svg></div><div class="tpl-qty-row"><span>Quantity</span><input class="tpl-qty" type="number" min="1" max="200" step="1" value="3"></div></label><label class="tpl-card" data-id="c9x0p75"><div class="tpl-card-top"><input class="tpl-select" type="checkbox"><div><div class="tpl-card-title">9 in x 0.75 in</div><div class="tpl-card-sub">Compression column<br><span style="color:#f59e0b">No results entered yet</span></div></div></div><div class="tpl-preview"><svg viewBox="0 0 400 120"><text x="200" y="20" text-anchor="middle">Compression Test</text><rect x="80" y="35" width="240" height="50" fill="none" stroke="black"></rect><text x="200" y="105" text-anchor="middle">9" × 0.75"</text></svg></div><div class="tpl-qty-row"><span>Quantity</span><input class="tpl-qty" type="number" min="1" max="200" step="1" value="3"></div></label></div></section><section class="tpl-group"><h3>Hole Tear-Out</h3><div class="tpl-card-grid"><label class="tpl-card" data-id="h0p25"><div class="tpl-card-top"><input class="tpl-select" type="checkbox"><div><div class="tpl-card-title">0.25 in end offset</div><div class="tpl-card-sub">0.30 in hole diameter<br><span style="color:#22c55e">Recorded results</span></div></div></div><div class="tpl-preview"><svg viewBox="0 0 400 130"><text x="200" y="20" text-anchor="middle">Hole Tear-Out Test</text><path d="M 100.00 47 A 15.00 15.00 0 1 0 100.00 77 L 340 77 L 340 47 Z" fill="none" stroke="black" stroke-width="1.5"></path><circle cx="100" cy="62" r="9" fill="none" stroke="black" stroke-width="1.5"></circle><line x1="85.00" y1="104" x2="100" y2="104" stroke="black"></line><line x1="85.00" y1="99" x2="85.00" y2="109" stroke="black"></line><line x1="100" y1="99" x2="100" y2="109" stroke="black"></line><text x="92.50" y="122" text-anchor="middle">0.25" offset</text></svg></div><div class="tpl-qty-row"><span>Quantity</span><input class="tpl-qty" type="number" min="1" max="200" step="1" value="3"></div></label><label class="tpl-card" data-id="h0p375"><div class="tpl-card-top"><input class="tpl-select" type="checkbox"><div><div class="tpl-card-title">0.375 in end offset</div><div class="tpl-card-sub">0.30 in hole diameter<br><span style="color:#f59e0b">No results entered yet</span></div></div></div><div class="tpl-preview"><svg viewBox="0 0 400 130"><text x="200" y="20" text-anchor="middle">Hole Tear-Out Test</text><path d="M 116.77 47 A 22.50 22.50 0 1 0 116.77 77 L 340 77 L 340 47 Z" fill="none" stroke="black" stroke-width="1.5"></path><circle cx="100" cy="62" r="9" fill="none" stroke="black" stroke-width="1.5"></circle><line x1="77.50" y1="104" x2="100" y2="104" stroke="black"></line><line x1="77.50" y1="99" x2="77.50" y2="109" stroke="black"></line><line x1="100" y1="99" x2="100" y2="109" stroke="black"></line><text x="88.75" y="122" text-anchor="middle">0.375" offset</text></svg></div><div class="tpl-qty-row"><span>Quantity</span><input class="tpl-qty" type="number" min="1" max="200" step="1" value="3"></div></label><label class="tpl-card" data-id="h0p5"><div class="tpl-card-top"><input class="tpl-select" type="checkbox"><div><div class="tpl-card-title">0.5 in end offset</div><div class="tpl-card-sub">0.30 in hole diameter<br><span style="color:#f59e0b">No results entered yet</span></div></div></div><div class="tpl-preview"><svg viewBox="0 0 400 130"><text x="200" y="20" text-anchor="middle">Hole Tear-Out Test</text><path d="M 125.98 47 A 30.00 30.00 0 1 0 125.98 77 L 340 77 L 340 47 Z" fill="none" stroke="black" stroke-width="1.5"></path><circle cx="100" cy="62" r="9" fill="none" stroke="black" stroke-width="1.5"></circle><line x1="70.00" y1="104" x2="100" y2="104" stroke="black"></line><line x1="70.00" y1="99" x2="70.00" y2="109" stroke="black"></line><line x1="100" y1="99" x2="100" y2="109" stroke="black"></line><text x="85.00" y="122" text-anchor="middle">0.5" offset</text></svg></div><div class="tpl-qty-row"><span>Quantity</span><input class="tpl-qty" type="number" min="1" max="200" step="1" value="3"></div></label></div></section></div>
+        <div class="tpl-groups" id="tplGroups"></div>
         <aside class="tpl-summary">
           <h3>Selected specimens</h3>
           <div class="tpl-queue" id="tplQueue" aria-live="polite"><div class="tpl-empty">No specimens selected.</div></div>
@@ -4685,7 +4928,7 @@
       const td=state.testData, specs=[];
       td.tension.widths.forEach(w=>specs.push({group:'Tension',id:`t${String(w).replace('.','p')}`,title:`${w} in coupon`,sub:Number(w)>=0.5?'Plain strip tension test':'Dogbone tension coupon',kind:'tension',a:Number(w),qty:3,hasData:(td.tension.trials[String(w)]||[]).length>0}));
       td.compression.lengths.forEach(L=>td.compression.widths.forEach(w=>specs.push({group:'Compression',id:`c${String(L).replace('.','p')}x${String(w).replace('.','p')}`,title:`${L} in x ${w} in`,sub:'Compression column',kind:'compression',a:Number(L),b:Number(w),qty:3,hasData:(td.compression.trials[`${L}|${w}`]||[]).length>0})));
-      td.hole.offsets.forEach(o=>specs.push({group:'Hole Tear-Out',id:`h${String(o).replace('.','p')}`,title:`${o} in end offset`,sub:'0.30 in hole diameter',kind:'hole',a:Number(o),qty:3,hasData:(td.hole.trials[String(o)]||[]).length>0}));
+      td.hole.offsets.forEach(o=>{const distance=holeToEdgeDistanceFromCenterOffset(Number(o));specs.push({group:'Hole Tear-Out',id:`h${String(distance).replace('.','p')}`,title:`${distance.toFixed(3)} in hole-to-edge distance`,sub:'0.30 in hole diameter',kind:'hole',a:Number(o),qty:3,hasData:(td.hole.trials[String(o)]||[]).length>0})});
       return specs;
     }
     let specs=[];

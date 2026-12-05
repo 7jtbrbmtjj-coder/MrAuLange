@@ -1,0 +1,5 @@
+title: Mr. Au-Lange’s Classroom
+description: Class resources and projects
+theme: minima
+header_pages:
+  - classes/index.md

@@ -10,3 +10,7 @@ Welcome! Choose a class to explore its projects and resources.
 - [Metal Working](classes/metal-working/)
 - [Senior Engineering](classes/senior-engineering/)
 - [Robotics](classes/robotics/)
+
+## Teaching Tools
+
+- [Teams Rubric Maker](tools/teams-rubric-maker)

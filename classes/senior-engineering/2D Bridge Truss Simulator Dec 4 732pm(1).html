@@ -147,6 +147,17 @@
       height: 100%;
       overflow: hidden;
     }
+    .canvas-status-stack {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+      width: min(560px, calc(100% - 24px));
+    }
     canvas {
       display: block;
       width: 100%;
@@ -166,15 +177,69 @@
       pointer-events: none;
     }
     .status-banner {
-      position: absolute;
-      top: 12px;
-      left: 12px;
       background: rgba(15, 23, 42, 0.92);
       border: 1px solid var(--border);
       border-radius: 6px;
       padding: 7px 11px;
       font-size: 12px;
-      max-width: 560px;
+      max-width: 100%;
+    }
+    .canvas-legend {
+      width: min(220px, 100%);
+      font-size: 10px;
+    }
+    .canvas-legend summary {
+      cursor: pointer;
+      user-select: none;
+      display: flex;
+      justify-content: space-between;
+      color: var(--accent);
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 8px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .canvas-legend summary::after {
+      content: "▸";
+    }
+    .canvas-legend[open] summary::after {
+      content: "▾";
+    }
+    .canvas-legend .card {
+      margin-top: 4px;
+    }
+    .canvas-legend .legend-scale {
+      display: grid;
+      gap: 5px;
+      padding: 6px 8px;
+    }
+    .legend-color-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 54px;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+    }
+    .legend-color-row .bar-tension,
+    .legend-color-row .bar-comp {
+      height: 6px;
+    }
+    .legend-status-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 10px;
+    }
+    .legend-outline-row {
+      gap: 5px;
+      white-space: nowrap;
+    }
+    .legend-outline-swatch {
+      width: 14px;
+      height: 8px;
+      border-width: 2px;
     }
     .status-ok {
       border-color: var(--ok);
@@ -225,6 +290,39 @@
     .field-row span {
       color: var(--text-muted);
       font-size: 12px;
+    }
+    .member-force-summary {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px 10px;
+      padding: 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: rgba(15, 23, 42, 0.4);
+    }
+    .member-force-title,
+    .member-force-cell.wide {
+      grid-column: 1 / -1;
+    }
+    .member-force-title {
+      font-size: 12px;
+    }
+    .member-force-cell {
+      min-width: 0;
+    }
+    .member-force-cell > span {
+      display: block;
+      margin-bottom: 2px;
+      color: var(--text-muted);
+      font-size: 10px;
+    }
+    .member-force-value {
+      overflow-wrap: anywhere;
+      font-size: 12px;
+    }
+    .member-force-value small {
+      display: block;
+      font-size: 10px;
     }
     .hint {
       font-size: 12px;
@@ -293,7 +391,25 @@
     .bar-comp {
       height: 8px;
       border-radius: 4px;
-      background: linear-gradient(90deg, #fee2e2, #dc2626, #991b1b);
+      background: linear-gradient(90deg, #dcfce7, #22c55e, #166534);
+    }
+    .legend-outline-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .legend-outline-swatch {
+      width: 20px;
+      height: 10px;
+      border: 3px solid;
+      border-radius: 4px;
+      flex: 0 0 auto;
+    }
+    .legend-failed {
+      border-color: #ef4444;
+    }
+    .legend-no-data {
+      border-color: #facc15;
     }
     .modal-backdrop {
       position: fixed;
@@ -317,6 +433,104 @@
       display: grid;
       grid-template-rows: auto auto 1fr;
       overflow: hidden;
+    }
+    .settings-dropdown {
+      position: relative;
+    }
+    .settings-dropdown > summary {
+      list-style: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--bg-input);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 5px 9px;
+      font-size: 13px;
+    }
+    .settings-dropdown > summary::-webkit-details-marker {
+      display: none;
+    }
+    .settings-dropdown > summary::after {
+      content: "▸";
+      color: var(--text-muted);
+    }
+    .settings-dropdown[open] > summary::after {
+      content: "▾";
+    }
+    .settings-dropdown > summary:hover,
+    .settings-dropdown[open] > summary {
+      border-color: var(--accent);
+    }
+    .settings-popover {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      z-index: 200;
+      width: min(340px, calc(100vw - 24px));
+      max-height: min(80vh, 620px);
+      overflow-y: auto;
+      padding: 10px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4);
+    }
+    .settings-tabs {
+      display: flex;
+      gap: 6px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .settings-tabs button {
+      flex: 1;
+      padding: 5px 7px;
+      font-size: 12px;
+    }
+    .settings-tabs button[aria-selected="true"] {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #082f49;
+      font-weight: 600;
+    }
+    .settings-pane {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 10px 2px 2px;
+    }
+    .settings-pane[hidden] {
+      display: none;
+    }
+    .settings-load-row {
+      display: grid;
+      grid-template-columns: auto minmax(80px, 1fr) auto;
+      align-items: center;
+      gap: 8px;
+    }
+    .settings-load-row input[type="range"] {
+      width: 100%;
+    }
+    .settings-pane .field-row {
+      align-items: center;
+      gap: 10px;
+    }
+    .settings-pane .field-row input[type="number"] {
+      width: 96px;
+    }
+    .unit-toggle {
+      display: flex;
+      gap: 5px;
+    }
+    .unit-toggle button {
+      padding: 4px 7px;
+      font-size: 11px;
+    }
+    .unit-toggle button[aria-pressed="true"] {
+      border-color: var(--accent);
+      color: var(--accent);
     }
     .modal-header {
       display: flex;
@@ -564,15 +778,66 @@
       </label>
     </div>
     <div class="tool-group">
-      <label>
-        Load Mult:
-        <input type="range" id="loadMultSlider" min="0" max="5" step="0.1" value="1">
-        <span id="loadMultVal">1.0x</span>
-      </label>
+      <details class="settings-dropdown" id="settingsDropdown">
+        <summary aria-haspopup="true">Settings</summary>
+        <div class="settings-popover">
+          <div class="settings-tabs" role="tablist" aria-label="Settings options">
+            <button type="button" role="tab" id="testingSettingsTab" aria-controls="testingSettingsPane" aria-selected="true">Testing</button>
+            <button type="button" role="tab" id="memberDefaultsTab" aria-controls="memberDefaultsPane" aria-selected="false">New Member Defaults</button>
+            <button type="button" role="tab" id="unitsTab" aria-controls="unitsPane" aria-selected="false">Units</button>
+          </div>
+          <section class="settings-pane" id="testingSettingsPane" role="tabpanel" aria-labelledby="testingSettingsTab">
+            <label class="settings-load-row">
+              Load Multiplier
+              <input type="range" id="loadMultSlider" min="0" max="5" step="0.1" value="1">
+              <span id="loadMultVal">1.0x</span>
+            </label>
+            <label>
+              <input type="checkbox" id="useTestDataToggle">
+              Use test data (<span id="sheetThicknessLabel">3.18 mm</span> material)
+            </label>
+            <div class="field-row">
+              <span>Elastic Mod E (psi)</span>
+              <input type="number" id="matModulus" step="50000" min="1000" value="1500000">
+            </div>
+            <div class="field-row">
+              <span>Default Load (N, down)</span>
+              <input type="number" id="defLoadN" step="10" value="-100">
+            </div>
+            <div class="field-row">
+              <span>Deflection Scale</span>
+              <input type="number" id="deflectScale" step="5" min="1" value="40">
+            </div>
+          </section>
+          <section class="settings-pane" id="unitsPane" role="tabpanel" aria-labelledby="unitsTab" hidden>
+            <div class="field-row">
+              <span>Distance units</span>
+              <div class="unit-toggle" role="group" aria-label="Distance units">
+                <button type="button" id="metricUnitsBtn" aria-pressed="true">Metric (mm)</button>
+                <button type="button" id="imperialUnitsBtn" aria-pressed="false">Imperial (in)</button>
+              </div>
+            </div>
+          </section>
+          <section class="settings-pane" id="memberDefaultsPane" role="tabpanel" aria-labelledby="memberDefaultsTab" hidden>
+            <div class="field-row">
+              <span>Default Body Width (<span data-distance-unit-label>mm</span>)</span>
+              <input type="number" id="defWidth" step="0.125" min="0.125" max="2" value="0.5">
+            </div>
+            <div class="field-row">
+              <span>Tensile Cap (N, per piece)</span>
+              <input type="number" id="defTensile" step="10" min="1" value="500">
+            </div>
+            <div class="field-row">
+              <span>Compressive Cap (N, per piece)</span>
+              <input type="number" id="defCompressive" step="10" min="1" value="300">
+            </div>
+          </section>
+        </div>
+      </details>
     </div>
     <div class="tool-group">
       <label title="Inside distance between the two truss sides">
-        Bridge Width (in):
+        Bridge Width (<span data-distance-unit-label>mm</span>):
         <input type="number" id="bridgeWidthInput" step="0.25" min="0.5" max="12" value="2" style="width:70px">
       </label>
     </div>
@@ -582,7 +847,7 @@
         Snap
       </label>
       <label>
-        Grid (in):
+        Grid (<span data-distance-unit-label>mm</span>):
         <input type="number" id="gridSizeSelect" min="0.05" max="11" step="any" value="0.5" style="width:70px">
       </label>
     </div>
@@ -616,20 +881,23 @@
   <main class="workspace-shell">
     <div class="canvas-wrap">
       <canvas id="trussCanvas" width="1350" height="701"></canvas>
-      <div class="status-banner status-warn" id="solverStatus">Add at least 2 nodes and 1 member.</div>
+      <div class="canvas-status-stack">
+        <div class="status-banner status-warn" id="solverStatus">Add at least 2 nodes and 1 member.</div>
+        <details class="canvas-legend">
+          <summary>Force Vibrancy Legend</summary>
+          <div class="card legend-scale">
+            <div class="legend-color-row"><span>Tension 0-100%+</span><div class="bar-tension"></div></div>
+            <div class="legend-color-row"><span>Compression 0-100%+</span><div class="bar-comp"></div></div>
+            <div class="legend-status-row">
+              <div class="legend-outline-row"><span class="legend-outline-swatch legend-failed"></span><span>Failed</span></div>
+              <div class="legend-outline-row"><span class="legend-outline-swatch legend-no-data"></span><span>No data</span></div>
+            </div>
+          </div>
+        </details>
+      </div>
       <div class="canvas-hud" id="hudText">Coords: (-1.00", 14.00") | Zoom: 100% | Tool: SELECT</div>
     </div>
     <aside class="inspector">
-      <div>
-        <div class="section-title" tabindex="0" role="button" aria-expanded="true">Force Vibrancy Legend</div>
-        <div class="card legend-scale">
-          <div>Tension (0% → 100%+ cap)</div>
-          <div class="bar-tension"></div>
-          <div>Compression (0% → 100%+ cap)</div>
-          <div class="bar-comp"></div>
-          <div>Exceeding 100% triggers a failure highlight.</div>
-        </div>
-      </div>
       <div>
         <div class="section-title" tabindex="0" role="button" aria-expanded="true">Selection Inspector</div>
         <div class="card" id="selectionPanel"><p class="hint">Click a node or member to edit its properties.</p></div>
@@ -639,44 +907,6 @@
         <div class="card">
           <p class="hint" id="previewNote">Add members to see the cut layout.</p>
           <div id="previewBoards" title="Open the full cut layout"></div>
-        </div>
-      </div>
-      <div>
-        <div class="section-title" tabindex="0" role="button" aria-expanded="true">Solver &amp; Material Settings</div>
-        <div class="card">
-          <label>
-            <input type="checkbox" id="useTestDataToggle">
-            Use test data (0.125" material)
-          </label>
-          <div class="field-row">
-            <span>Elastic Mod E (psi)</span>
-            <input type="number" id="matModulus" step="50000" min="1000" value="1500000">
-          </div>
-          <div class="field-row">
-            <span>Default Load (N, down)</span>
-            <input type="number" id="defLoadN" step="10" value="-100">
-          </div>
-          <div class="field-row">
-            <span>Deflection Scale</span>
-            <input type="number" id="deflectScale" step="5" min="1" value="40">
-          </div>
-        </div>
-      </div>
-      <div>
-        <div class="section-title" tabindex="0" role="button" aria-expanded="true">New Member Defaults</div>
-        <div class="card">
-          <div class="field-row">
-            <span>Default Body Width (in)</span>
-            <input type="number" id="defWidth" step="0.125" min="0.125" max="2" value="0.5">
-          </div>
-          <div class="field-row">
-            <span>Tensile Cap (N, per piece)</span>
-            <input type="number" id="defTensile" step="10" min="1" value="500">
-          </div>
-          <div class="field-row">
-            <span>Compressive Cap (N, per piece)</span>
-            <input type="number" id="defCompressive" step="10" min="1" value="300">
-          </div>
         </div>
       </div>
       <div>
@@ -713,15 +943,15 @@
         <button id="removeBoardBtn">- Remove Board</button>
         <span>Boards: <strong id="boardCountLabel">1</strong></span>
         <label>
-          Sheet W (in):
+          Sheet W (<span data-distance-unit-label>mm</span>):
           <input type="number" id="sheetWidthInput" step="0.25" min="1" max="96" value="12">
         </label>
         <label>
-          Sheet H (in):
+          Sheet H (<span data-distance-unit-label>mm</span>):
           <input type="number" id="sheetHeightInput" step="0.25" min="1" max="96" value="12">
         </label>
         <label>
-          Part Spacing (in):
+          Part Spacing (<span data-distance-unit-label>mm</span>):
           <input type="number" id="partSpacingInput" step="0.015625" min="0" max="1" value="0.0625" title="Clear spacing between parts; exported part dimensions are unchanged">
         </label>
         <label title="Choose whether parts keep the selected spacing or share coincident cut lines">
@@ -749,7 +979,7 @@
       <div class="modal-header">
         <div>
           <strong>Break Test Data</strong>
-          <div style="font-size:12px;color:var(--text-muted);margin-top:2px;">0.125" MDF starter values use generic assumptions; they are theoretical, not measured or safety-rated. Replace them with physical break tests.</div>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:2px;"><span id="testDataThicknessLabel">3.18 mm</span> MDF starter values use generic assumptions; they are theoretical, not measured or safety-rated. Replace them with physical break tests.</div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;">
           <button id="testPieceLayoutBtn" type="button">Test Material Generator</button>
@@ -769,7 +999,7 @@
       <div class="test-scroll" id="testDataBody">
         <div class="test-section">
           <h3>Compression Tests</h3>
-          <p class="hint">Length × width in inches. Break load in newtons. Click a box to enter trials.</p>
+          <p class="hint">Length × width in <span id="distanceDataUnitDescription">millimetres</span>. Break load in newtons. Click a box to enter trials.</p>
           <div class="test-table-wrap"><table class="test-table" id="compTestTable"></table></div>
           <div class="test-bar">
             <input id="newCompLenInput" type="number" step="any" min="0.01" placeholder="new length (in)">
@@ -780,7 +1010,7 @@
         </div>
         <div class="test-section">
           <h3>Hole Tear-Out Tests</h3>
-          <p class="hint">Pull on a real 0.30" hole until the end fails. Hole-to-edge distance is measured from the hole edge to the member end edge.</p>
+          <p class="hint">Pull on a real <span id="holeTestDiameterLabel">7.6 mm</span> hole until the end fails. Hole-to-edge distance is measured from the hole edge to the member end edge.</p>
           <div class="test-table-wrap"><table class="test-table" id="holeTestTable"></table></div>
           <div class="test-bar">
             <input id="newHoleToEdgeDistanceInput" type="number" step="any" min="0.001" placeholder="hole-to-edge distance (in)">
@@ -789,7 +1019,7 @@
         </div>
         <div class="test-section">
           <h3>Tension Tests</h3>
-          <p class="hint">Pull a plain strip (no hole) until it breaks. Strip width in inches.</p>
+          <p class="hint">Pull a plain strip (no hole) until it breaks. Strip width in <span id="tensionWidthUnitDescription">millimetres</span>.</p>
           <div class="test-table-wrap"><table class="test-table" id="tensTestTable"></table></div>
           <div class="test-bar">
             <input id="newTensWidthInput" type="number" step="any" min="0.01" placeholder="new strip width (in)">
@@ -867,6 +1097,100 @@
       holeShearStrengthPsi: 500
     };
     const NEWTONS_PER_POUND_FORCE = 4.4482216152605;
+    const INCHES_TO_MILLIMETERS = 25.4;
+    const DISTANCE_UNIT_KEY = "trussDistanceUnits";
+    let distanceUnit = "metric";
+    try {
+      if (localStorage.getItem(DISTANCE_UNIT_KEY) === "imperial") distanceUnit = "imperial";
+    } catch (e) {}
+
+    function distanceScale(unit = distanceUnit) {
+      return unit === "metric" ? INCHES_TO_MILLIMETERS : 1;
+    }
+    function toDisplayDistance(inches, unit = distanceUnit) {
+      return inches * distanceScale(unit);
+    }
+    function fromDisplayDistance(value, unit = distanceUnit) {
+      return Number(value) / distanceScale(unit);
+    }
+    function distanceUnitLabel(unit = distanceUnit) {
+      return unit === "metric" ? "mm" : "in";
+    }
+    function distanceDigits(unit = distanceUnit) {
+      return unit === "metric" ? 1 : 3;
+    }
+    function formatDistance(inches, digits = distanceDigits()) {
+      const factor = 10 ** digits;
+      const scaled = toDisplayDistance(inches) * factor;
+      const rounded = Math.sign(scaled) * Math.round(Math.abs(scaled) + Number.EPSILON * Math.max(1, Math.abs(scaled)));
+      return (rounded / factor).toFixed(digits);
+    }
+    function formatDistanceWithUnit(inches, digits = distanceDigits()) {
+      return `${formatDistance(inches, digits)} ${distanceUnitLabel()}`;
+    }
+    function formatDistanceInput(inches) {
+      return formatDistance(inches, 3);
+    }
+    function setDistanceInput(input, inches, { min, max, step } = {}) {
+      input.value = formatDistanceInput(inches);
+      if (min !== undefined) input.min = formatDistanceInput(min);
+      if (max !== undefined) input.max = formatDistanceInput(max);
+      if (step !== undefined && step !== "any") input.step = formatDistanceInput(step);
+    }
+    function setDistanceInputConstraints(input, { min, max, step } = {}) {
+      if (min !== undefined) input.min = formatDistanceInput(min);
+      if (max !== undefined) input.max = formatDistanceInput(max);
+      if (step !== undefined && step !== "any") input.step = formatDistanceInput(step);
+    }
+    function updateDistanceUnitLabels() {
+      document.querySelectorAll("[data-distance-unit-label]").forEach(el => {
+        el.textContent = distanceUnitLabel();
+      });
+      document.getElementById("metricUnitsBtn").setAttribute("aria-pressed", String(distanceUnit === "metric"));
+      document.getElementById("imperialUnitsBtn").setAttribute("aria-pressed", String(distanceUnit === "imperial"));
+      document.getElementById("distanceDataUnitDescription").textContent = distanceUnit === "metric" ? "millimetres" : "inches";
+      document.getElementById("tensionWidthUnitDescription").textContent = distanceUnit === "metric" ? "millimetres" : "inches";
+      document.getElementById("sheetThicknessLabel").textContent = formatDistanceWithUnit(SHEET_THICKNESS);
+      document.getElementById("holeTestDiameterLabel").textContent = formatDistanceWithUnit(MEMBER_HOLE_DIAM_IN);
+      document.getElementById("testDataThicknessLabel").textContent = formatDistanceWithUnit(SHEET_THICKNESS);
+      const v3ThicknessLabel = document.getElementById("v3ThicknessLabel");
+      if (v3ThicknessLabel) v3ThicknessLabel.textContent = formatDistanceWithUnit(SHEET_THICKNESS);
+      document.getElementById("newCompLenInput").placeholder = `new length (${distanceUnitLabel()})`;
+      document.getElementById("newCompWidInput").placeholder = `new width (${distanceUnitLabel()})`;
+      document.getElementById("newHoleToEdgeDistanceInput").placeholder = `hole-to-edge distance (${distanceUnitLabel()})`;
+      document.getElementById("newTensWidthInput").placeholder = `new strip width (${distanceUnitLabel()})`;
+      setDistanceInputConstraints(document.getElementById("newCompLenInput"), { min: 0.01 });
+      setDistanceInputConstraints(document.getElementById("newCompWidInput"), { min: 0.01 });
+      setDistanceInputConstraints(document.getElementById("newHoleToEdgeDistanceInput"), { min: 0.001 });
+      setDistanceInputConstraints(document.getElementById("newTensWidthInput"), { min: 0.01 });
+    }
+    updateDistanceUnitLabels();
+
+    function setDistanceUnit(unit) {
+      if (unit !== "metric" && unit !== "imperial") return;
+      if (distanceUnit === unit) return;
+      distanceUnit = unit;
+      try { localStorage.setItem(DISTANCE_UNIT_KEY, unit); } catch (e) {}
+      updateDistanceUnitLabels();
+      refreshSettingInputs();
+      solveAndUpdate();
+      if (document.getElementById("testDataModal").classList.contains("open")) renderTestDataModal();
+      if (document.getElementById("cutLayoutModal").classList.contains("open")) renderCutLayoutModal();
+      const trialDialog = document.getElementById("trialDialog");
+      if (trialDialog.open && activeTrialCtx) {
+        const { kind, key } = activeTrialCtx;
+        if (kind === "comp") {
+          const [length, width] = key.split("|").map(Number);
+          activeTrialCtx.label = `Compression: ${formatDistanceWithUnit(length)} × ${formatDistanceWithUnit(width)}`;
+        } else if (kind === "hole") {
+          activeTrialCtx.label = `Hole tear-out: ${formatDistanceWithUnit(holeToEdgeDistanceFromCenterOffset(Number(key)))} hole-to-edge distance`;
+        } else {
+          activeTrialCtx.label = `Tension: ${formatDistanceWithUnit(Number(key))} strip width`;
+        }
+        renderTrialRows();
+      }
+      if (window.update3DDistanceDisplay) window.update3DDistanceDisplay();
+    }
 
     function createDefaultTestData() {
       const lengths = [3, 6, 9];
@@ -2110,11 +2434,11 @@
     }
 
     function getMemberColor(m, isSelected) {
-      if (m.noData) {
-        return isSelected ? "#38bdf8" : "#f59e0b";
-      }
       if (!state.solver.valid || m.state === "zero") {
         return isSelected ? "#38bdf8" : "#94a3b8";
+      }
+      if (m.noData) {
+        return m.state === "tension" ? "#2563eb" : "#16a34a";
       }
       const ratio = Math.max(0, Math.min(1, m.pctCap / 100));
       const sat = Math.round(25 + ratio * 75);
@@ -2123,7 +2447,7 @@
         return `hsl(214, ${sat}%, ${light}%)`;
       } else {
         const light = Math.round(82 - ratio * 42);
-        return `hsl(0, ${sat}%, ${light}%)`;
+        return `hsl(142, ${sat}%, ${light}%)`;
       }
     }
 
@@ -2266,25 +2590,24 @@
         });
         ctx.closePath();
         ctx.lineJoin = "round";
+        ctx.fillStyle = getMemberColor(m, isSelected);
+        ctx.fill();
         if (m.failed || isSelected || m.noData) {
-          ctx.strokeStyle = isSelected ? "#38bdf8" : m.failed ? "#facc15" : "#fbbf24";
+          ctx.strokeStyle = m.failed ? "#ef4444" : m.noData ? "#facc15" : "#38bdf8";
           ctx.lineWidth = m.failed || isSelected ? 6 : 4;
           ctx.stroke();
         }
-        ctx.fillStyle = getMemberColor(m, isSelected);
-        ctx.fill();
         ctx.restore();
         const mx = (sa.x + sb.x) / 2;
         const my = (sa.y + sb.y) / 2;
-        const pinLen = L.toFixed(2);
-        let label = `${m.id} (${pinLen}")`;
+        let label = `${m.id} (${formatDistanceWithUnit(L)})`;
         if (state.solver.valid && state.settings.showForces) {
           if (m.noData) {
             label += ` | ${m.forceN.toFixed(1)} N [No data]`;
           } else {
             label += ` | ${m.forceN.toFixed(1)} N (${m.pctCap.toFixed(0)}%)`;
-            if (m.failed) label += " [FAIL]";
           }
+          if (m.failed) label += " [FAIL]";
         }
         memberLabels.push(() => {
           let angle = Math.atan2(sb.y - sa.y, sb.x - sa.x);
@@ -2295,7 +2618,7 @@
           ctx.font = "11px system-ui, sans-serif";
           const fontPx = Math.min(13, 11 * fitLen / Math.max(1, ctx.measureText(label).width));
           ctx.font = `${fontPx}px system-ui, sans-serif`;
-          ctx.fillStyle = m.failed ? "#fde047" : m.noData ? "#fbbf24" : "#e2e8f0";
+          ctx.fillStyle = m.failed ? "#fca5a5" : m.noData ? "#facc15" : "#e2e8f0";
           ctx.textAlign = "center";
           ctx.textBaseline = "bottom";
           ctx.translate(mx, my);
@@ -2371,13 +2694,10 @@
       }
       const cw = snapPoint(state.ui.cursorWorld);
       document.getElementById("hudText").textContent =
-        `Coords: (${cw.x.toFixed(2)}", ${cw.y.toFixed(2)}") | Zoom: ${Math.round(state.ui.zoom * 100)}% | Tool: ${state.ui.tool.toUpperCase()}`;
+        `Coords: (${formatDistanceWithUnit(cw.x)}, ${formatDistanceWithUnit(cw.y)}) | Zoom: ${Math.round(state.ui.zoom * 100)}% | Tool: ${state.ui.tool.toUpperCase()}`;
     }
 
-    function syncUI() {
-      document.getElementById("useTestDataToggle").checked = state.settings.useTestData;
-      document.getElementById("modalUseTestDataToggle").checked = state.settings.useTestData;
-
+    function renderSolverStatus() {
       const statusEl = document.getElementById("solverStatus");
       statusEl.textContent = state.solver.message;
       if (!state.solver.valid) {
@@ -2389,7 +2709,9 @@
       } else {
         statusEl.className = "status-banner status-ok";
       }
+    }
 
+    function renderForceTable() {
       const tbody = document.getElementById("forceTableBody");
       if (state.members.length === 0) {
         tbody.innerHTML = `<tr><td colspan="6" class="hint" style="text-align:center;">No members yet</td></tr>`;
@@ -2452,7 +2774,33 @@
           `;
         }).join("");
       }
+    }
 
+    function updateSelectedMemberForceSummary(m) {
+      const summary = document.getElementById("selectedMemberForceSummary");
+      if (!summary) return;
+      const forceTableRow = [...document.getElementById("forceTableBody").rows]
+        .find(row => row.cells[0].textContent.trim() === m.id);
+      const forceTableHeaders = [...forceTableRow.closest("table").querySelectorAll("thead th")];
+      summary.innerHTML = `
+        <strong class="member-force-title">Member Forces &amp; Capacity</strong>
+        ${forceTableHeaders.slice(1).map((header, index) => {
+          const cell = forceTableRow.cells[index + 1];
+          return `
+            <div class="member-force-cell${index === forceTableHeaders.length - 2 ? " wide" : ""}">
+              <span>${header.textContent.trim()}</span>
+              <div class="member-force-value ${cell.className}">${cell.innerHTML}</div>
+            </div>
+          `;
+        }).join("")}
+      `;
+    }
+
+    function syncUI() {
+      document.getElementById("useTestDataToggle").checked = state.settings.useTestData;
+      document.getElementById("modalUseTestDataToggle").checked = state.settings.useTestData;
+      renderSolverStatus();
+      renderForceTable();
       const panel = document.getElementById("selectionPanel");
       if (state.ui.selectedNodeId) {
         const node = getNodeById(state.ui.selectedNodeId);
@@ -2460,12 +2808,12 @@
           panel.innerHTML = `
             <div class="field-row"><span>Node ID</span><strong>${node.id}</strong></div>
             <div class="field-row">
-              <span>X (in)</span>
-              <input type="number" id="propNodeX" step="0.1" value="${node.x}" />
+              <span>X (<span data-distance-unit-label>${distanceUnitLabel()}</span>)</span>
+              <input type="number" id="propNodeX" step="${formatDistanceInput(0.1)}" value="${formatDistanceInput(node.x)}" />
             </div>
             <div class="field-row">
-              <span>Y (in)</span>
-              <input type="number" id="propNodeY" step="0.1" value="${node.y}" />
+              <span>Y (<span data-distance-unit-label>${distanceUnitLabel()}</span>)</span>
+              <input type="number" id="propNodeY" step="${formatDistanceInput(0.1)}" value="${formatDistanceInput(node.y)}" />
             </div>
             <div class="field-row">
               <span>Support (1 Pin + 1 Roller)</span>
@@ -2494,11 +2842,11 @@
             </div>
           `;
           document.getElementById("propNodeX").addEventListener("change", e => {
-            node.x = Number(e.target.value) || 0;
+            node.x = fromDisplayDistance(e.target.value) || 0;
             solveAndUpdate();
           });
           document.getElementById("propNodeY").addEventListener("change", e => {
-            node.y = Number(e.target.value) || 0;
+            node.y = fromDisplayDistance(e.target.value) || 0;
             solveAndUpdate();
           });
           document.getElementById("propNodeSupport").addEventListener("change", e => {
@@ -2526,44 +2874,30 @@
           const shape = memberShape(m);
           const totalCutLen = pinLen + 2 * shape.end;
           const slider = (id, label, min, max, value, disabled) => `
-            <div class="field-row"><span>${label} (in)</span><input type="number" id="${id}Val" min="${min}" max="${max}" step="0.005" value="${value.toFixed(3)}" ${disabled ? "disabled" : ""} /></div>
-            <input type="range" id="${id}" min="${min}" max="${max}" step="0.005" value="${value}" style="width:100%" ${disabled ? "disabled" : ""} />`;
-          const capsLocked = state.settings.useTestData;
+            <div class="field-row"><span>${label} (<span data-distance-unit-label>${distanceUnitLabel()}</span>)</span><input type="number" id="${id}Val" min="${formatDistanceInput(min)}" max="${formatDistanceInput(max)}" step="${formatDistanceInput(0.005)}" value="${formatDistanceInput(value)}" ${disabled ? "disabled" : ""} /></div>
+            <input type="range" id="${id}" min="${formatDistanceInput(min)}" max="${formatDistanceInput(max)}" step="${formatDistanceInput(0.005)}" value="${formatDistanceInput(value)}" style="width:100%" ${disabled ? "disabled" : ""} />`;
           panel.innerHTML = `
             <div class="field-row"><span>Member ID</span><strong>${m.id} (${m.a} → ${m.b})</strong></div>
             <div class="field-row">
               <span>Hole-to-Hole Length</span>
-              <strong>${pinLen.toFixed(3)}"</strong>
+              <strong>${formatDistanceWithUnit(pinLen)}</strong>
             </div>
             <div class="field-row">
               <span>Total Cut Length</span>
-              <strong id="propCutLen">${totalCutLen.toFixed(3)}"</strong>
+              <strong id="propCutLen">${formatDistanceWithUnit(totalCutLen)}</strong>
             </div>
+            <div class="member-force-summary" id="selectedMemberForceSummary" aria-label="Member forces and capacity"></div>
             ${slider("propBodyWidth", "Body Width", Math.min(MIN_BODY_WIDTH, shape.body), Math.max(MAX_BODY_WIDTH, shape.body), shape.body)}
             ${slider("propEndDiameter", "End Diameter", Math.max(MIN_END_DIAMETER, shape.body), Math.max(MAX_END_DIAMETER, shape.endDiameter), shape.endDiameter)}
-            <div class="field-row"><span>Hole-to-Edge Distance (derived, in)</span><strong id="propHoleToEdgeDistanceLabel">${((shape.endDiameter - MEMBER_HOLE_DIAM_IN) / 2).toFixed(3)}"</strong></div>
+            <div class="field-row"><span>Hole-to-Edge Distance (derived, <span data-distance-unit-label>${distanceUnitLabel()}</span>)</span><strong id="propHoleToEdgeDistanceLabel">${formatDistanceWithUnit((shape.endDiameter - MEMBER_HOLE_DIAM_IN) / 2)}</strong></div>
             ${slider("propFillet", "Fillet Radius", 0, 1, shape.fillet, shape.end <= shape.body / 2 + 1e-6)}
             <p class="hint" id="propShapeNote"></p>
             <div class="btn-row"><button id="resetShapeBtn">Reset Shape</button></div>
-            <div class="field-row">
-              <span>Tensile Cap (N, per piece)</span>
-              <input type="number" id="propMemberTensile" step="10" min="1" value="${Math.round(m.tensileN)}" ${capsLocked ? "disabled" : ""} />
-            </div>
-            <div class="field-row">
-              <span>Compressive Cap (N, per piece)</span>
-              <input type="number" id="propMemberComp" step="10" min="1" value="${Math.round(m.compressiveN)}" ${capsLocked ? "disabled" : ""} />
-            </div>
-            ${capsLocked ? `<p class="hint">Capacities come from Break Test Data (0.125" material).</p>` : ""}
-            ${state.solver.valid ? `
-              <div class="field-row">
-                <span>Axial Force</span>
-                <strong>${m.forceN.toFixed(1)} N${m.noData ? " (No data)" : ` (${m.pctCap.toFixed(0)}%)`}</strong>
-              </div>
-            ` : ""}
             <div class="btn-row">
               <button id="deleteSelectedMemberBtn" class="danger">Delete Member</button>
             </div>
           `;
+          updateSelectedMemberForceSummary(m);
           
           const bodySlider = document.getElementById("propBodyWidth");
           const bodyValue = document.getElementById("propBodyWidthVal");
@@ -2575,9 +2909,8 @@
           const shapeNote = () => {
             const now = memberShape(m), prof = memberProfile(m, memberLength(m));
             const notes = [];
-            if (now.end <= now.body / 2 + 1e-6) notes.push("Increase End Diameter to create a neck where the fillet can apply.");
-            else if (!prof.necked) notes.push("The ends meet in the middle, so there is no narrow body.");
-            else if (prof.filletUsed < now.fillet - 1e-6) notes.push(`Fillet limited to ${prof.filletUsed.toFixed(3)}" by member length.`);
+            if (!prof.necked) notes.push("The ends meet in the middle, so there is no narrow body.");
+            else             if (prof.filletUsed < now.fillet - 1e-6) notes.push(`Fillet limited to ${formatDistanceWithUnit(prof.filletUsed)} by member length.`);
             if (state.settings.useTestData && m.weakPoint) notes.push(`Weak point: ${m.weakPoint}.`);
             document.getElementById("propShapeNote").textContent = notes.join(" ");
           };
@@ -2587,14 +2920,18 @@
             const bodyMin = Math.min(MIN_BODY_WIDTH, live.body);
             const bodyMax = Math.max(MAX_BODY_WIDTH, live.body);
             const diameterMax = Math.max(MAX_END_DIAMETER, live.endDiameter);
-            bodySlider.min = bodyValue.min = bodyMin;
-            bodySlider.max = bodyValue.max = bodyMax;
-            bodySlider.value = bodyValue.value = live.body;
-            endDiameterSlider.min = endDiameterValue.min = Math.max(MIN_END_DIAMETER, live.body);
-            endDiameterSlider.max = endDiameterValue.max = diameterMax;
-            endDiameterSlider.value = endDiameterValue.value = live.endDiameter;
-            holeToEdgeDistanceLabel.textContent = `${holeToEdgeDistance.toFixed(3)}"`;
-            document.getElementById("propCutLen").textContent = `${(memberLength(m) + live.endDiameter).toFixed(3)}"`;
+            const bodyMinDisplay = formatDistanceInput(bodyMin), bodyMaxDisplay = formatDistanceInput(bodyMax);
+            bodySlider.min = bodyValue.min = bodyMinDisplay;
+            bodySlider.max = bodyValue.max = bodyMaxDisplay;
+            bodySlider.value = bodyValue.value = formatDistanceInput(live.body);
+            endDiameterSlider.min = endDiameterValue.min = formatDistanceInput(Math.max(MIN_END_DIAMETER, live.body));
+            endDiameterSlider.max = endDiameterValue.max = formatDistanceInput(diameterMax);
+            endDiameterSlider.value = endDiameterValue.value = formatDistanceInput(live.endDiameter);
+            filletSlider.min = filletValue.min = formatDistanceInput(0);
+            filletSlider.max = filletValue.max = formatDistanceInput(1);
+            filletSlider.value = filletValue.value = formatDistanceInput(live.fillet);
+            holeToEdgeDistanceLabel.textContent = formatDistanceWithUnit(holeToEdgeDistance);
+            document.getElementById("propCutLen").textContent = formatDistanceWithUnit(memberLength(m) + live.endDiameter);
             filletSlider.disabled = filletValue.disabled = live.end <= live.body / 2 + 1e-6;
             shapeNote();
           };
@@ -2616,34 +2953,37 @@
           };
           const updateShapeLive = () => {
             solveTruss();
+            renderSolverStatus();
+            renderForceTable();
+            updateSelectedMemberForceSummary(m);
             draw();
             schedulePreview();
           };
           bodySlider.addEventListener("input", () => {
-            if (setBodyWidth(Number(bodySlider.value))) updateShapeLive();
+            if (setBodyWidth(fromDisplayDistance(bodySlider.value))) updateShapeLive();
           });
           bodySlider.addEventListener("change", solveAndUpdate);
           bodyValue.addEventListener("change", e => {
-            setBodyWidth(parseFloat(e.target.value));
+            setBodyWidth(fromDisplayDistance(e.target.value));
             solveAndUpdate();
           });
           endDiameterSlider.addEventListener("input", () => {
-            if (setEndDiameter(Number(endDiameterSlider.value))) updateShapeLive();
+            if (setEndDiameter(fromDisplayDistance(endDiameterSlider.value))) updateShapeLive();
           });
           endDiameterSlider.addEventListener("change", solveAndUpdate);
           endDiameterValue.addEventListener("change", e => {
-            setEndDiameter(parseFloat(e.target.value));
+            setEndDiameter(fromDisplayDistance(e.target.value));
             solveAndUpdate();
           });
           filletSlider.addEventListener("input", () => {
-            m.filletR = Number(filletSlider.value);
-            filletValue.value = m.filletR.toFixed(3);
+            m.filletR = fromDisplayDistance(filletSlider.value);
+            filletValue.value = formatDistanceInput(m.filletR);
             syncShapeControls();
             updateShapeLive();
           });
           filletSlider.addEventListener("change", solveAndUpdate);
           filletValue.addEventListener("change", e => {
-            const typed = parseFloat(e.target.value);
+            const typed = fromDisplayDistance(e.target.value);
             if (Number.isFinite(typed)) m.filletR = Math.min(1, Math.max(0, typed));
             solveAndUpdate();
           });
@@ -2654,16 +2994,6 @@
             delete m.filletR;
             solveAndUpdate();
           });
-          if (!capsLocked) {
-            document.getElementById("propMemberTensile").addEventListener("change", e => {
-              m.tensileN = Math.max(1, Number(e.target.value) || 1);
-              solveAndUpdate();
-            });
-            document.getElementById("propMemberComp").addEventListener("change", e => {
-              m.compressiveN = Math.max(1, Number(e.target.value) || 1);
-              solveAndUpdate();
-            });
-          }
           document.getElementById("deleteSelectedMemberBtn").addEventListener("click", () => {
             deleteMember(m.id);
           });
@@ -2830,11 +3160,11 @@
       compTbl.textContent = "";
       const cHead = document.createElement("tr");
       const cCorner = document.createElement("th");
-      cCorner.textContent = "L ↓ / W →";
+      cCorner.textContent = `L ↓ / W → (${distanceUnitLabel()})`;
       cHead.appendChild(cCorner);
       td.compression.widths.forEach(w => {
         const th = document.createElement("th");
-        th.textContent = `${w}"`;
+        th.textContent = formatDistanceWithUnit(w);
         cHead.appendChild(th);
       });
       compTbl.appendChild(cHead);
@@ -2842,12 +3172,12 @@
       td.compression.lengths.forEach(l => {
         const tr = document.createElement("tr");
         const lTh = document.createElement("th");
-        lTh.textContent = `${l}"`;
+        lTh.textContent = formatDistanceWithUnit(l);
         tr.appendChild(lTh);
         td.compression.widths.forEach(w => {
           const tdCell = document.createElement("td");
           const key = `${l}|${w}`;
-          makeCellButton(tdCell, "comp", key, `Compression: ${l}" × ${w}"`, td.compression.trials[key]);
+          makeCellButton(tdCell, "comp", key, `Compression: ${formatDistanceWithUnit(l)} × ${formatDistanceWithUnit(w)}`, td.compression.trials[key]);
           tr.appendChild(tdCell);
         });
         compTbl.appendChild(tr);
@@ -2857,11 +3187,11 @@
       holeTbl.textContent = "";
       const hHead = document.createElement("tr");
       const hCorner = document.createElement("th");
-      hCorner.textContent = "Hole-to-edge distance →";
+      hCorner.textContent = `Hole-to-edge distance (${distanceUnitLabel()}) →`;
       hHead.appendChild(hCorner);
       td.hole.offsets.forEach(off => {
         const th = document.createElement("th");
-        th.textContent = `${holeToEdgeDistanceFromCenterOffset(off).toFixed(3)}"`;
+        th.textContent = formatDistanceWithUnit(holeToEdgeDistanceFromCenterOffset(off));
         hHead.appendChild(th);
       });
       holeTbl.appendChild(hHead);
@@ -2873,7 +3203,7 @@
         const tdCell = document.createElement("td");
         const key = String(off);
         const distance = holeToEdgeDistanceFromCenterOffset(off);
-        makeCellButton(tdCell, "hole", key, `Hole tear-out: ${distance.toFixed(3)}" hole-to-edge distance`, td.hole.trials[key]);
+        makeCellButton(tdCell, "hole", key, `Hole tear-out: ${formatDistanceWithUnit(distance)} hole-to-edge distance`, td.hole.trials[key]);
         hRow.appendChild(tdCell);
       });
       holeTbl.appendChild(hRow);
@@ -2882,11 +3212,11 @@
       tensTbl.textContent = "";
       const tHead = document.createElement("tr");
       const tCorner = document.createElement("th");
-      tCorner.textContent = "Strip width →";
+      tCorner.textContent = `Strip width → (${distanceUnitLabel()})`;
       tHead.appendChild(tCorner);
       td.tension.widths.forEach(w => {
         const th = document.createElement("th");
-        th.textContent = `${w}"`;
+        th.textContent = formatDistanceWithUnit(w);
         tHead.appendChild(th);
       });
       tensTbl.appendChild(tHead);
@@ -2897,7 +3227,7 @@
       td.tension.widths.forEach(w => {
         const tdCell = document.createElement("td");
         const key = String(w);
-        makeCellButton(tdCell, "tension", key, `Tension: ${w}" strip width`, td.tension.trials[key]);
+        makeCellButton(tdCell, "tension", key, `Tension: ${formatDistanceWithUnit(w)} strip width`, td.tension.trials[key]);
         tRow.appendChild(tdCell);
       });
       tensTbl.appendChild(tRow);
@@ -2913,15 +3243,15 @@
       const w=Math.max(0.125, Number(width)||0.5);
       const hh=Math.min(40*w,32);
       if(w>=0.5){
-        return `<svg viewBox="0 0 400 120"><text x="200" y="20" text-anchor="middle">Tension Test</text><rect x="40" y="${(60-hh).toFixed(1)}" width="320" height="${(2*hh).toFixed(1)}" fill="none" stroke="black"/><text x="200" y="105" text-anchor="middle">4.0" specimen</text></svg>`;
+        return `<svg viewBox="0 0 400 120"><text x="200" y="20" text-anchor="middle">Tension Test</text><rect x="40" y="${(60-hh).toFixed(1)}" width="320" height="${(2*hh).toFixed(1)}" fill="none" stroke="black"/><text x="200" y="105" text-anchor="middle">${formatDistanceWithUnit(4)} specimen</text></svg>`;
       }
       const y1=60-(w*40), y2=60+(w*40);
       // Smooth S-shaped shoulders. Cubic curves enter and leave the narrow
       // gauge section tangentially, avoiding the sharp, pointed dog-leg.
-      return `<svg viewBox="0 0 400 120"><text x="200" y="20" text-anchor="middle">Tension Test</text><path d="M40 40 L120 40 C140 40 140 ${y1} 160 ${y1} L240 ${y1} C260 ${y1} 260 40 280 40 L360 40 L360 80 L280 80 C260 80 260 ${y2} 240 ${y2} L160 ${y2} C140 ${y2} 140 80 120 80 L40 80 Z" fill="none" stroke="black" stroke-linejoin="round"/><text x="200" y="105" text-anchor="middle">4.0" specimen</text></svg>`;
+      return `<svg viewBox="0 0 400 120"><text x="200" y="20" text-anchor="middle">Tension Test</text><path d="M40 40 L120 40 C140 40 140 ${y1} 160 ${y1} L240 ${y1} C260 ${y1} 260 40 280 40 L360 40 L360 80 L280 80 C260 80 260 ${y2} 240 ${y2} L160 ${y2} C140 ${y2} 140 80 120 80 L40 80 Z" fill="none" stroke="black" stroke-linejoin="round"/><text x="200" y="105" text-anchor="middle">${formatDistanceWithUnit(4)} specimen</text></svg>`;
     }
     function generateCompressionTestSvg(length=3,width=0.5){
-      return `<svg viewBox="0 0 400 120"><text x="200" y="20" text-anchor="middle">Compression Test</text><rect x="80" y="35" width="240" height="50" fill="none" stroke="black"/><text x="200" y="105" text-anchor="middle">${length}" × ${width}"</text></svg>`;
+      return `<svg viewBox="0 0 400 120"><text x="200" y="20" text-anchor="middle">Compression Test</text><rect x="80" y="35" width="240" height="50" fill="none" stroke="black"/><text x="200" y="105" text-anchor="middle">${formatDistanceWithUnit(length)} × ${formatDistanceWithUnit(width)}</text></svg>`;
     }
     function generateHoleTearoutSvg(centerOffsetIn=0.25){
       // Match the bridge-member end profile: a circular end centered on the
@@ -2937,7 +3267,7 @@
       const top = cy - bodyHalf, bottom = cy + bodyHalf;
       const outerEdgeX = cx - endR, holeEdgeX = cx - holeR;
       const right = 340;
-      return `<svg viewBox="0 0 400 130"><text x="200" y="20" text-anchor="middle">Hole Tear-Out Test</text><path d="M ${joinX.toFixed(2)} ${top} A ${endR.toFixed(2)} ${endR.toFixed(2)} 0 1 0 ${joinX.toFixed(2)} ${bottom} L ${right} ${bottom} L ${right} ${top} Z" fill="none" stroke="black" stroke-width="1.5"/><circle cx="${cx}" cy="${cy}" r="${holeR}" fill="none" stroke="black" stroke-width="1.5"/><line x1="${outerEdgeX.toFixed(2)}" y1="104" x2="${holeEdgeX.toFixed(2)}" y2="104" stroke="black"/><line x1="${outerEdgeX.toFixed(2)}" y1="99" x2="${outerEdgeX.toFixed(2)}" y2="109" stroke="black"/><line x1="${holeEdgeX.toFixed(2)}" y1="99" x2="${holeEdgeX.toFixed(2)}" y2="109" stroke="black"/><text x="${((outerEdgeX + holeEdgeX) / 2).toFixed(2)}" y="122" text-anchor="middle">${holeToEdgeDistance.toFixed(3)}" hole-to-edge</text></svg>`;
+      return `<svg viewBox="0 0 400 130"><text x="200" y="20" text-anchor="middle">Hole Tear-Out Test</text><path d="M ${joinX.toFixed(2)} ${top} A ${endR.toFixed(2)} ${endR.toFixed(2)} 0 1 0 ${joinX.toFixed(2)} ${bottom} L ${right} ${bottom} L ${right} ${top} Z" fill="none" stroke="black" stroke-width="1.5"/><circle cx="${cx}" cy="${cy}" r="${holeR}" fill="none" stroke="black" stroke-width="1.5"/><line x1="${outerEdgeX.toFixed(2)}" y1="104" x2="${holeEdgeX.toFixed(2)}" y2="104" stroke="black"/><line x1="${outerEdgeX.toFixed(2)}" y1="99" x2="${outerEdgeX.toFixed(2)}" y2="109" stroke="black"/><line x1="${holeEdgeX.toFixed(2)}" y1="99" x2="${holeEdgeX.toFixed(2)}" y2="109" stroke="black"/><text x="${((outerEdgeX + holeEdgeX) / 2).toFixed(2)}" y="122" text-anchor="middle">${formatDistanceWithUnit(holeToEdgeDistance)} hole-to-edge</text></svg>`;
     }
 
     function sanitizeFormulaCell(val) {
@@ -2957,19 +3287,20 @@
     function exportTestDataCSV() {
       const rows = [
         ["test_type", "dim1", "dim2", "load_N", "how_broke", "note"],
-        ["meta", "hole_distance_basis", "hole-edge-to-end-edge"]
+        ["meta", "hole_distance_basis", "hole-edge-to-end-edge"],
+        ["meta", "distance_unit", distanceUnitLabel()]
       ];
       const td = state.testData;
       for (const [key, list] of Object.entries(td.compression.trials || {})) {
         const [l, w] = key.split("|");
-        for (const t of list) rows.push(["compression", l, w, t.loadN ?? "", "", t.note ?? ""]);
+        for (const t of list) rows.push(["compression", toDisplayDistance(Number(l)), toDisplayDistance(Number(w)), t.loadN ?? "", "", t.note ?? ""]);
       }
       for (const [key, list] of Object.entries(td.hole.trials || {})) {
         const distance = holeToEdgeDistanceFromCenterOffset(Number(key));
-        for (const t of list) rows.push(["hole", distance, "", t.loadN ?? "", t.how ?? "", t.note ?? ""]);
+        for (const t of list) rows.push(["hole", toDisplayDistance(distance), "", t.loadN ?? "", t.how ?? "", t.note ?? ""]);
       }
       for (const [key, list] of Object.entries(td.tension.trials || {})) {
-        for (const t of list) rows.push(["tension", key, "", t.loadN ?? "", "", t.note ?? ""]);
+        for (const t of list) rows.push(["tension", toDisplayDistance(Number(key)), "", t.loadN ?? "", "", t.note ?? ""]);
       }
       const csvText = rows.map(r => r.map(csvEscape).join(",")).join("\n");
       const blob = new Blob([csvText], { type: "text/csv;charset=utf-8" });
@@ -3025,6 +3356,10 @@
         row[1]?.trim().toLowerCase() === "hole_distance_basis" &&
         row[2]?.trim().toLowerCase() === "hole-edge-to-end-edge"
       ) ? "hole-edge-to-end-edge" : "center-to-end-edge";
+      const csvDistanceUnit = rows.find(row =>
+        row[0]?.trim().toLowerCase() === "meta" &&
+        row[1]?.trim().toLowerCase() === "distance_unit"
+      )?.[2]?.trim().toLowerCase() === "mm" ? "metric" : "imperial";
       const replaceMode = confirm("Click OK to REPLACE existing test data, or Cancel to ADD to existing test data.");
       const target = replaceMode
         ? { compression: { lengths: [], widths: [], trials: {} }, hole: { offsets: [], trials: {} }, tension: { widths: [], trials: {} } }
@@ -3040,8 +3375,8 @@
       for (let i = startIdx; i < rows.length; i++) {
         const [rawType, rawD1, rawD2, rawLoad, rawHow, rawNote] = rows[i];
         const kind = String(rawType || "").trim().toLowerCase();
-        const d1 = parseFloat(cleanFormulaPrefix(rawD1));
-        const d2 = parseFloat(cleanFormulaPrefix(rawD2));
+        const d1 = fromDisplayDistance(parseFloat(cleanFormulaPrefix(rawD1)), csvDistanceUnit);
+        const d2 = fromDisplayDistance(parseFloat(cleanFormulaPrefix(rawD2)), csvDistanceUnit);
         const loadN = parseFloat(cleanFormulaPrefix(rawLoad));
         const how = HOLE_HOWS.includes(cleanFormulaPrefix(rawHow)) ? cleanFormulaPrefix(rawHow) : HOLE_HOWS[0];
         const note = cleanFormulaPrefix(rawNote);
@@ -3734,12 +4069,12 @@
     function renderCutLayoutModal() {
       schedulePreview();
       document.getElementById("boardCountLabel").textContent = state.settings.boardCount;
-      document.getElementById("cutLayoutSubtitle").textContent = `${state.settings.sheetWidth}" × ${state.settings.sheetHeight}" sheets · Members, Cross-Supports, 0.5" Spacers & Tapered Pins`;
+      document.getElementById("cutLayoutSubtitle").textContent = `${formatDistanceWithUnit(state.settings.sheetWidth)} × ${formatDistanceWithUnit(state.settings.sheetHeight)} sheets · Members, Cross-Supports, ${formatDistanceWithUnit(SPACER_OUTER_DIAM)} Spacers & Tapered Pins`;
       document.getElementById("layoutModeInput").value = state.settings.layoutMode;
-      document.getElementById("partSpacingInput").value = state.settings.layoutMode === "shared-line" ? 0 : state.settings.partSpacing;
+      setDistanceInput(document.getElementById("partSpacingInput"), state.settings.layoutMode === "shared-line" ? 0 : state.settings.partSpacing, DISTANCE_SETTING_SPECS.partSpacing);
       document.getElementById("partSpacingInput").disabled = state.settings.layoutMode === "shared-line";
-      document.getElementById("sheetWidthInput").value = state.settings.sheetWidth;
-      document.getElementById("sheetHeightInput").value = state.settings.sheetHeight;
+      setDistanceInput(document.getElementById("sheetWidthInput"), state.settings.sheetWidth, DISTANCE_SETTING_SPECS.sheetWidth);
+      setDistanceInput(document.getElementById("sheetHeightInput"), state.settings.sheetHeight, DISTANCE_SETTING_SPECS.sheetHeight);
       const container = document.getElementById("boardsContainer");
       const { parts, jointCount, spacerCount, pinCount, boards, unplaced, oversized } = LayoutCache.get();
       if (parts.length === 0) {
@@ -3748,19 +4083,19 @@
       }
       let alertHtml = "";
       if (oversized.length > 0) {
-        const names = oversized.map(p => `${p.label} (${p.length.toFixed(2)}" total)`).join(", ");
-        alertHtml += `<div class="cut-alert">Oversized piece(s) exceed the ${state.settings.sheetWidth}" × ${state.settings.sheetHeight}" board limit: <strong>${names}</strong>. Shorten members or increase the sheet size.</div>`;
+        const names = oversized.map(p => `${p.label} (${formatDistanceWithUnit(p.length)} total)`).join(", ");
+        alertHtml += `<div class="cut-alert">Oversized piece(s) exceed the ${formatDistanceWithUnit(state.settings.sheetWidth)} × ${formatDistanceWithUnit(state.settings.sheetHeight)} board limit: <strong>${names}</strong>. Shorten members or increase the sheet size.</div>`;
       }
       if (unplaced.length > 0) {
         alertHtml += `<div class="cut-alert"><strong>${unplaced.length} piece(s)</strong> did not fit on ${state.settings.boardCount} board(s). Click <strong>+ Add Board</strong>, increase the sheet size, or adjust the layout.</div>`;
       }
       if (oversized.length === 0 && unplaced.length === 0) {
-        alertHtml = `<div class="cut-alert ok">All <strong>${parts.length} pieces</strong> (${state.members.length * 2} members w/ 0.30" holes, ${jointCount} cross-supports w/ 0.125" × 0.2" pin slots, ${spacerCount} 0.5" spacers, ${pinCount} tapered pins) fit onto <strong>${state.settings.boardCount}</strong> ${state.settings.sheetWidth}" × ${state.settings.sheetHeight}" board(s).</div>`;
+        alertHtml = `<div class="cut-alert ok">All <strong>${parts.length} pieces</strong> (${state.members.length * 2} members w/ ${formatDistanceWithUnit(MEMBER_HOLE_DIAM_IN)} holes, ${jointCount} cross-supports w/ ${formatDistanceWithUnit(CROSS_PIN_SLOT_WIDTH)} × ${formatDistanceWithUnit(CROSS_PIN_SLOT_LENGTH)} pin slots, ${spacerCount} ${formatDistanceWithUnit(SPACER_OUTER_DIAM)} spacers, ${pinCount} tapered pins) fit onto <strong>${state.settings.boardCount}</strong> ${formatDistanceWithUnit(state.settings.sheetWidth)} × ${formatDistanceWithUnit(state.settings.sheetHeight)} board(s).</div>`;
       }
       const boardsHtml = boards.map(b => `
         <div class="board-card">
           <div class="board-card-header">
-            <strong>Board #${b.index} (${state.settings.sheetWidth}" × ${state.settings.sheetHeight}") — ${b.placed.length} pieces</strong>
+            <strong>Board #${b.index} (${formatDistanceWithUnit(state.settings.sheetWidth)} × ${formatDistanceWithUnit(state.settings.sheetHeight)}) — ${b.placed.length} pieces</strong>
             <button data-export-board="${b.index}">Export SVG</button>
           </div>
           ${buildBoardSVGString(b, false)}
@@ -3971,9 +4306,9 @@
       draw();
     });
     document.getElementById("gridSizeSelect").addEventListener("change", e => {
-      const size = Number(e.target.value) || 0.5;
+      const size = fromDisplayDistance(e.target.value) || 0.5;
       state.settings.gridSize = Math.min(11, Math.max(0.05, size));
-      e.target.value = state.settings.gridSize;
+      setDistanceInput(e.target, state.settings.gridSize, DISTANCE_SETTING_SPECS.gridSize);
       draw();
     });
     document.getElementById("showForcesToggle").addEventListener("change", e => {
@@ -3992,12 +4327,12 @@
       const clamped = Math.min(12, Math.max(0.5, Number(val) || 2));
       state.settings.sideGap = clamped;
       schedulePreview();
-      document.getElementById("bridgeWidthInput").value = clamped;
+      setDistanceInput(document.getElementById("bridgeWidthInput"), clamped, DISTANCE_SETTING_SPECS.sideGap);
       const v3GapEl = document.getElementById("v3Gap");
-      if (v3GapEl) v3GapEl.value = clamped;
+      if (v3GapEl) setDistanceInput(v3GapEl, clamped, DISTANCE_SETTING_SPECS.sideGap);
     }
     document.getElementById("bridgeWidthInput").addEventListener("change", e => {
-      setSideGap(e.target.value);
+      setSideGap(fromDisplayDistance(e.target.value));
     });
     document.getElementById("matModulus").addEventListener("change", e => {
       state.settings.elasticModulus = Math.max(1000, Number(e.target.value) || 1500000);
@@ -4053,13 +4388,38 @@
     });
 
     document.getElementById("defWidth").addEventListener("change", e => {
-      state.settings.defaultWidth = Math.max(MIN_BODY_WIDTH, Number(e.target.value) || 0.5);
+      state.settings.defaultWidth = Math.max(MIN_BODY_WIDTH, fromDisplayDistance(e.target.value) || 0.5);
+      setDistanceInput(e.target, state.settings.defaultWidth, DISTANCE_SETTING_SPECS.defaultWidth);
     });
     document.getElementById("defTensile").addEventListener("change", e => {
       state.settings.defaultTensileN = Math.max(1, Number(e.target.value) || 500);
     });
     document.getElementById("defCompressive").addEventListener("change", e => {
       state.settings.defaultCompressiveN = Math.max(1, Number(e.target.value) || 300);
+    });
+
+    const settingsDropdown = document.getElementById("settingsDropdown");
+    const settingsTabs = [
+      { button: document.getElementById("testingSettingsTab"), pane: document.getElementById("testingSettingsPane") },
+      { button: document.getElementById("memberDefaultsTab"), pane: document.getElementById("memberDefaultsPane") },
+      { button: document.getElementById("unitsTab"), pane: document.getElementById("unitsPane") }
+    ];
+    settingsTabs.forEach(({ button }) => {
+      button.addEventListener("click", () => {
+        settingsTabs.forEach(({ button: tab, pane }) => {
+          const selected = tab === button;
+          tab.setAttribute("aria-selected", String(selected));
+          pane.hidden = !selected;
+        });
+      });
+      document.getElementById("metricUnitsBtn").addEventListener("click", () => setDistanceUnit("metric"));
+      document.getElementById("imperialUnitsBtn").addEventListener("click", () => setDistanceUnit("imperial"));
+    });
+    document.addEventListener("click", e => {
+      if (!settingsDropdown.contains(e.target)) settingsDropdown.open = false;
+    });
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape" && settingsDropdown.open) settingsDropdown.open = false;
     });
 
     const cutModal = document.getElementById("cutLayoutModal");
@@ -4091,7 +4451,7 @@
 
     document.getElementById("addCompLenBtn").addEventListener("click", () => {
       const inp = document.getElementById("newCompLenInput");
-      const v = parseFloat(inp.value);
+      const v = fromDisplayDistance(inp.value);
       if (Number.isFinite(v) && v > 0 && !state.testData.compression.lengths.some(x => Math.abs(x - v) < 1e-6)) {
         state.testData.compression.lengths.push(v);
         state.testData.compression.lengths.sort((a, b) => a - b);
@@ -4102,7 +4462,7 @@
     });
     document.getElementById("addCompWidBtn").addEventListener("click", () => {
       const inp = document.getElementById("newCompWidInput");
-      const v = parseFloat(inp.value);
+      const v = fromDisplayDistance(inp.value);
       if (Number.isFinite(v) && v > 0 && !state.testData.compression.widths.some(x => Math.abs(x - v) < 1e-6)) {
         state.testData.compression.widths.push(v);
         state.testData.compression.widths.sort((a, b) => a - b);
@@ -4113,7 +4473,7 @@
     });
     document.getElementById("addHoleToEdgeDistanceBtn").addEventListener("click", () => {
       const inp = document.getElementById("newHoleToEdgeDistanceInput");
-      const distance = parseFloat(inp.value);
+      const distance = fromDisplayDistance(inp.value);
       const centerOffset = centerOffsetFromHoleToEdgeDistance(distance);
       if (Number.isFinite(distance) && distance > 0 && !state.testData.hole.offsets.some(x => Math.abs(x - centerOffset) < 1e-6)) {
         state.testData.hole.offsets.push(centerOffset);
@@ -4125,7 +4485,7 @@
     });
     document.getElementById("addTensWidthBtn").addEventListener("click", () => {
       const inp = document.getElementById("newTensWidthInput");
-      const v = parseFloat(inp.value);
+      const v = fromDisplayDistance(inp.value);
       if (Number.isFinite(v) && v > 0 && !state.testData.tension.widths.some(x => Math.abs(x - v) < 1e-6)) {
         state.testData.tension.widths.push(v);
         state.testData.tension.widths.sort((a, b) => a - b);
@@ -4182,11 +4542,11 @@
       }
     });
     function setSheetSize() {
-      const clamp = v => Math.min(96, Math.max(1, Number(v) || 12));
+      const clamp = v => Math.min(96, Math.max(1, fromDisplayDistance(v) || 12));
       state.settings.sheetWidth = clamp(document.getElementById("sheetWidthInput").value);
       state.settings.sheetHeight = clamp(document.getElementById("sheetHeightInput").value);
-      document.getElementById("sheetWidthInput").value = state.settings.sheetWidth;
-      document.getElementById("sheetHeightInput").value = state.settings.sheetHeight;
+      setDistanceInput(document.getElementById("sheetWidthInput"), state.settings.sheetWidth, DISTANCE_SETTING_SPECS.sheetWidth);
+      setDistanceInput(document.getElementById("sheetHeightInput"), state.settings.sheetHeight, DISTANCE_SETTING_SPECS.sheetHeight);
       document.documentElement.style.setProperty("--print-sheet-width", state.settings.sheetWidth + "in");
       document.documentElement.style.setProperty("--print-sheet-height", state.settings.sheetHeight + "in");
       LayoutCache.invalidate();
@@ -4195,15 +4555,15 @@
     document.getElementById("sheetWidthInput").addEventListener("change", setSheetSize);
     document.getElementById("sheetHeightInput").addEventListener("change", setSheetSize);
     document.getElementById("partSpacingInput").addEventListener("change", e => {
-      state.settings.partSpacing = Math.min(1, Math.max(0, Number(e.target.value) || 0));
-      e.target.value = state.settings.partSpacing;
+      state.settings.partSpacing = Math.min(1, Math.max(0, fromDisplayDistance(e.target.value) || 0));
+      setDistanceInput(e.target, state.settings.partSpacing, DISTANCE_SETTING_SPECS.partSpacing);
       LayoutCache.invalidate();
       renderCutLayoutModal();
     });
     document.getElementById("layoutModeInput").addEventListener("change", e => {
       state.settings.layoutMode = e.target.value === "shared-line" ? "shared-line" : "no-overlap";
       const spacingInput = document.getElementById("partSpacingInput");
-      spacingInput.value = state.settings.layoutMode === "shared-line" ? 0 : state.settings.partSpacing;
+      setDistanceInput(spacingInput, state.settings.layoutMode === "shared-line" ? 0 : state.settings.partSpacing, DISTANCE_SETTING_SPECS.partSpacing);
       spacingInput.disabled = state.settings.layoutMode === "shared-line";
       LayoutCache.invalidate();
       renderCutLayoutModal();
@@ -4231,6 +4591,14 @@
       layoutMode: "layoutModeInput",
       sheetWidth: "sheetWidthInput",
       sheetHeight: "sheetHeightInput"
+    };
+    const DISTANCE_SETTING_SPECS = {
+      sideGap: { min: 0.5, max: 12, step: 0.25 },
+      gridSize: { min: 0.05, max: 11, step: "any" },
+      defaultWidth: { min: 0.125, max: 2, step: 0.125 },
+      partSpacing: { min: 0, max: 1, step: 0.015625 },
+      sheetWidth: { min: 1, max: 96, step: 0.25 },
+      sheetHeight: { min: 1, max: 96, step: 0.25 }
     };
 
     function validateAndCloneTestData(raw, check, num) {
@@ -4345,11 +4713,13 @@
         const el = document.getElementById(id);
         if (!el) continue;
         if (el.type === "checkbox") el.checked = Boolean(state.settings[key]);
-        else el.value = state.settings[key];
+        else if (DISTANCE_SETTING_SPECS[key]) {
+          setDistanceInput(el, state.settings[key], DISTANCE_SETTING_SPECS[key]);
+        } else el.value = state.settings[key];
       }
-      document.getElementById("bridgeWidthInput").value = state.settings.sideGap;
+      setDistanceInput(document.getElementById("bridgeWidthInput"), state.settings.sideGap, DISTANCE_SETTING_SPECS.sideGap);
       const v3GapEl = document.getElementById("v3Gap");
-      if (v3GapEl) v3GapEl.value = state.settings.sideGap;
+      if (v3GapEl) setDistanceInput(v3GapEl, state.settings.sideGap, DISTANCE_SETTING_SPECS.sideGap);
       document.getElementById("loadMultVal").textContent = `${state.settings.loadMultiplier.toFixed(1)}x`;
       document.documentElement.style.setProperty("--print-sheet-width", state.settings.sheetWidth + "in");
       document.documentElement.style.setProperty("--print-sheet-height", state.settings.sheetHeight + "in");
@@ -4381,7 +4751,7 @@
         const endDiameter = m.endDiameter === undefined
           ? Math.max(MIN_END_DIAMETER, 2 * Math.max(legacyEndOffset, bodyWidth / 2))
           : num(m.endDiameter);
-        check(endDiameter >= Math.max(MIN_END_DIAMETER, bodyWidth), "End Diameter cannot be smaller than Body Width or 0.5 inches.");
+        check(endDiameter >= Math.max(MIN_END_DIAMETER, bodyWidth), `End Diameter cannot be smaller than Body Width or ${formatDistanceWithUnit(MIN_END_DIAMETER)}.`);
         if (m.filletR !== undefined) check(num(m.filletR) >= 0);
         const member = { ...m, bodyWidth, endDiameter };
         delete member.width;
@@ -4586,6 +4956,8 @@
     }
     updateFileNameBadge();
     updateFileLinkUi();
+    refreshSettingInputs();
+    updateDistanceUnitLabels();
     document.documentElement.style.setProperty("--print-sheet-width", state.settings.sheetWidth + "in");
     document.documentElement.style.setProperty("--print-sheet-height", state.settings.sheetHeight + "in");
     resizeCanvas();
@@ -4594,8 +4966,8 @@
 
   <div id="view3d" style="display:none;position:fixed;inset:0;z-index:200;background:#0f172a;color:#e2e8f0;flex-direction:column;font:14px system-ui,sans-serif">
     <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:10px 14px;background:#1e293b">
-      <strong>3D Preview (0.125" Stepped MDF Cross-Supports &amp; Tapered Pins)</strong>
-      <label>Gap between sides (in) <input type="number" id="v3Gap" min="0.5" max="12" step="0.25" value="2" style="width:70px"></label>
+      <strong>3D Preview (<span id="v3ThicknessLabel">3.18 mm</span> Stepped MDF Cross-Supports &amp; Tapered Pins)</strong>
+      <label>Gap between sides (<span data-distance-unit-label>mm</span>) <input type="number" id="v3Gap" min="0.5" max="12" step="0.25" value="2" style="width:70px"></label>
       <label>Spread layers <input type="range" id="v3Spread" min="0" max="1" step="0.05" value="0"></label>
       <button id="v3Reset">Reset View</button>
       <button id="v3Close">Close</button>
@@ -4685,7 +5057,7 @@
       tris = [];
       lines = [];
       const t = state.settings.useTestData ? SHEET_THICKNESS : state.settings.thickness;
-      const gap = Math.max(0.5, Number($("v3Gap").value) || 2);
+      const gap = Math.max(0.5, fromDisplayDistance($("v3Gap").value) || 2);
       const half = gap / 2;
       const step = t + Number($("v3Spread").value) * 0.5;
       const xs = model.joints.map(j => j.n.x), ys = model.joints.map(j => j.n.y);
@@ -4808,20 +5180,20 @@
     }
     function showInfo() {
       const t = state.settings.useTestData ? SHEET_THICKNESS : state.settings.thickness;
-      const gap = Math.max(0.5, Number($("v3Gap").value) || 2);
+      const gap = Math.max(0.5, fromDisplayDistance($("v3Gap").value) || 2);
       const swatch = k => `<span style="display:inline-block;width:11px;height:11px;margin-right:6px;background:${COLORS[k % COLORS.length]}"></span>`;
       const count = Math.max(...model.items.map(i => i.layer)) + 1;
       let html = model.clashes.length
         ? `<p style="color:#fbbf24"><strong>Check these:</strong><br>${model.clashes.join("<br>")}</p>` : "";
-      html += "<h3>Assembly order</h3><p>Layer 1 goes on first against the 0.5\" center shoulder. Build both sides symmetrically, then insert the tapered pins through the 0.125\" outer holes.</p>";
+      html += `<h3>Assembly order</h3><p>Layer 1 goes on first against the ${formatDistanceWithUnit(CROSS_CENTER_W)} center shoulder. Build both sides symmetrically, then insert the tapered pins through the ${formatDistanceWithUnit(CROSS_PIN_INSET)} outer holes.</p>`;
       for (let k = 0; k < count; k++) {
         html += `<p>${swatch(k)}<strong>Layer ${k + 1}:</strong> ${model.items.filter(i => i.layer === k).map(i => i.m.id).join(", ")}</p>`;
       }
       html += `<h3>MDF Cross-Supports, Spacers &amp; Pins</h3>
-        <p>Cross-supports are cut from ${t}" MDF: ${gap}" center section (0.5" wide) with square shoulders stepping to 0.25" tenons and 0.125" outer pin slots (0.125" wide × 0.2" long).</p>
+        <p>Cross-supports are cut from ${formatDistanceWithUnit(t)} MDF: ${formatDistanceWithUnit(gap)} center section (${formatDistanceWithUnit(CROSS_CENTER_W)} wide) with square shoulders stepping to ${formatDistanceWithUnit(CROSS_TENON_W)} tenons and ${formatDistanceWithUnit(CROSS_PIN_INSET)} outer pin slots (${formatDistanceWithUnit(CROSS_PIN_SLOT_WIDTH)} wide × ${formatDistanceWithUnit(CROSS_PIN_SLOT_LENGTH)} long).</p>
         <table style="border-spacing:8px 2px"><tr><th>Node</th><th>Total Length</th><th>Spacers</th><th>Taper Pins</th></tr>`;
       for (const j of model.joints) {
-        html += `<tr><td>${j.n.id}</td><td>${j.totalLength.toFixed(2)}"</td><td>${j.spacerCount}</td><td>2</td></tr>`;
+        html += `<tr><td>${j.n.id}</td><td>${formatDistanceWithUnit(j.totalLength)}</td><td>${j.spacerCount}</td><td>2</td></tr>`;
       }
       $("v3Info").innerHTML = html + "</table>";
     }
@@ -4830,11 +5202,17 @@
       buildScene();
       render();
     }
+    updateDistanceUnitLabels();
+    window.update3DDistanceDisplay = () => {
+      updateDistanceUnitLabels();
+      setDistanceInput($("v3Gap"), state.settings.sideGap, DISTANCE_SETTING_SPECS.sideGap);
+      if (overlay.style.display !== "none") refresh();
+    };
     const home = () => ({ yaw: -0.6, pitch: 0.35, zoom: 0.9, radius: view?.radius || 1 });
     $("open3dBtn").addEventListener("click", () => {
       model = computeJointAssembly();
       if (!model.items.length) return alert("Add some members first.");
-      $("v3Gap").value = state.settings.sideGap;
+      setDistanceInput($("v3Gap"), state.settings.sideGap, DISTANCE_SETTING_SPECS.sideGap);
       overlay.style.display = "flex";
       if (!gl && !initGL()) {
         overlay.style.display = "none";
@@ -4846,7 +5224,7 @@
     $("v3Close").addEventListener("click", () => overlay.style.display = "none");
     $("v3Reset").addEventListener("click", () => { view = home(); render(); });
     $("v3Gap").addEventListener("input", e => {
-      setSideGap(e.target.value);
+      setSideGap(fromDisplayDistance(e.target.value));
       model = computeJointAssembly();
       refresh();
     });
@@ -4926,9 +5304,9 @@
     const modal=document.getElementById('tplModal'), groups=document.getElementById('tplGroups');
     function formattedTestSpecs(){
       const td=state.testData, specs=[];
-      td.tension.widths.forEach(w=>specs.push({group:'Tension',id:`t${String(w).replace('.','p')}`,title:`${w} in coupon`,sub:Number(w)>=0.5?'Plain strip tension test':'Dogbone tension coupon',kind:'tension',a:Number(w),qty:3,hasData:(td.tension.trials[String(w)]||[]).length>0}));
-      td.compression.lengths.forEach(L=>td.compression.widths.forEach(w=>specs.push({group:'Compression',id:`c${String(L).replace('.','p')}x${String(w).replace('.','p')}`,title:`${L} in x ${w} in`,sub:'Compression column',kind:'compression',a:Number(L),b:Number(w),qty:3,hasData:(td.compression.trials[`${L}|${w}`]||[]).length>0})));
-      td.hole.offsets.forEach(o=>{const distance=holeToEdgeDistanceFromCenterOffset(Number(o));specs.push({group:'Hole Tear-Out',id:`h${String(distance).replace('.','p')}`,title:`${distance.toFixed(3)} in hole-to-edge distance`,sub:'0.30 in hole diameter',kind:'hole',a:Number(o),qty:3,hasData:(td.hole.trials[String(o)]||[]).length>0})});
+      td.tension.widths.forEach(w=>specs.push({group:'Tension',id:`t${String(w).replace('.','p')}`,title:`${formatDistanceWithUnit(Number(w))} coupon`,sub:Number(w)>=0.5?'Plain strip tension test':'Dogbone tension coupon',kind:'tension',a:Number(w),qty:3,hasData:(td.tension.trials[String(w)]||[]).length>0}));
+      td.compression.lengths.forEach(L=>td.compression.widths.forEach(w=>specs.push({group:'Compression',id:`c${String(L).replace('.','p')}x${String(w).replace('.','p')}`,title:`${formatDistanceWithUnit(Number(L))} × ${formatDistanceWithUnit(Number(w))}`,sub:'Compression column',kind:'compression',a:Number(L),b:Number(w),qty:3,hasData:(td.compression.trials[`${L}|${w}`]||[]).length>0})));
+      td.hole.offsets.forEach(o=>{const distance=holeToEdgeDistanceFromCenterOffset(Number(o));specs.push({group:'Hole Tear-Out',id:`h${String(distance).replace('.','p')}`,title:`${formatDistanceWithUnit(distance)} hole-to-edge distance`,sub:`${formatDistanceWithUnit(MEMBER_HOLE_DIAM_IN)} hole diameter`,kind:'hole',a:Number(o),qty:3,hasData:(td.hole.trials[String(o)]||[]).length>0})});
       return specs;
     }
     let specs=[];

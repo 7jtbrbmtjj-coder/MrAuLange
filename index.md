@@ -13,5 +13,5 @@ Welcome! Choose a class to explore its projects and resources.
 
 ## Teaching Tools
 
-- [Teams Rubric Maker](tools/teams-rubric-builder)
+- [Teams Rubric Maker](tools/teams-rubric-builder.html)
   

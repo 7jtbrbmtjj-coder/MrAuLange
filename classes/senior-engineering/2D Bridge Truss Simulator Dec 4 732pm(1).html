@@ -3004,7 +3004,6 @@
     }
 
     function solveAndUpdate() {
-      LayoutCache?.invalidate();
       solveTruss();
       syncUI();
       draw();
@@ -3475,27 +3474,28 @@
         (p.width <= SHEET_W + EPS && p.length <= SHEET_H + EPS);
       const oversized = parts.filter(p => !fits(p));
       const usable = parts.filter(fits);
+      const templates = buildPackTemplates(usable);
+      // No layout can use fewer boards than the total part area requires.
+      const area = usable.reduce((sum, p) =>
+        sum + templates.get(p)[0].boxes.reduce((s, b) => s + b.w * b.h, 0), 0);
+      const minBoards = Math.ceil(area / (SHEET_W * SHEET_H) - EPS);
       const orders = [
         (a, b) => b.length - a.length || b.width - a.width,
         (a, b) => b.length * b.width - a.length * a.width,
         (a, b) => b.width - a.width || b.length - a.length
       ];
-      const rules = [
-        (f, w, h) => [Math.min(f.w - w, f.h - h), Math.max(f.w - w, f.h - h)],
-        (f, w, h) => [f.y + h, f.x],
-        (f, w, h) => [f.x + w, f.y]
-      ];
       let best = null;
       for (const order of orders) {
-        for (const rule of rules) {
-          const result = packOnce([...usable].sort(order), boardCount, spacing, SHEET_W, SHEET_H, rule);
-          const score = [
-            result.unplaced.length,
-            result.boards.filter(b => b.placed.length).length,
-            result.unplaced.reduce((sum, p) => sum + p.length * p.width, 0)
-          ];
-          if (!best || isLower(score, best.score)) best = { ...result, score };
-        }
+        const result = packOnce([...usable].sort(order), templates, boardCount, spacing, SHEET_W, SHEET_H);
+        const used = result.boards.filter(b => b.placed.length).length;
+        const score = [
+          result.unplaced.length,
+          used,
+          result.unplaced.reduce((sum, p) => sum + p.length * p.width, 0)
+        ];
+        if (!best || isLower(score, best.score)) best = { ...result, score };
+        // Early exit: everything fits on as few boards as is possible.
+        if (!oversized.length && !result.unplaced.length && used <= minBoards) break;
       }
       return { boards: best.boards, unplaced: best.unplaced, oversized };
     }
@@ -3524,10 +3524,26 @@
       if (!rotated) return boxes;
       return boxes.map(b => ({ x: W - (b.y + b.h), y: b.x, w: b.h, h: b.w }));
     }
-    function placedOccupancyBoxes(item) {
-      return localOccupancyBoxes(item, item.rotated).map(b => ({
-        x: item.x + b.x, y: item.y + b.y, w: b.w, h: b.h
-      }));
+    // Maps each part to its allowed orientations. Identical shapes share one entry.
+    function buildPackTemplates(parts) {
+      const byShape = new Map(), byPart = new Map();
+      for (const p of parts) {
+        const key = JSON.stringify([p.kind, p.length, p.width, p.bodyWidth, p.endExtension, p.profile]);
+        let orientations = byShape.get(key);
+        if (!orientations) {
+          // Spacers are round and squares look the same turned: one orientation.
+          const rotations = p.kind === "spacer" || p.length === p.width ? [false] : [false, true];
+          orientations = rotations.map(rotated => ({
+            rotated,
+            w: rotated ? p.width : p.length,
+            h: rotated ? p.length : p.width,
+            boxes: localOccupancyBoxes(p, rotated)
+          }));
+          byShape.set(key, orientations);
+        }
+        byPart.set(p, orientations);
+      }
+      return byPart;
     }
     function boxesConflict(a, b, spacing) {
       const half = spacing / 2;
@@ -3536,43 +3552,58 @@
              a.y - half < b.y + b.h + half - 1e-6 &&
              a.y + a.h + half > b.y - half + 1e-6;
     }
-    function packOnce(parts, boardCount, spacing, SHEET_W, SHEET_H, rule) {
+    function packOnce(parts, templates, boardCount, spacing, SHEET_W, SHEET_H) {
       const EPS = 1e-6;
       const boards = Array.from({ length: boardCount }, (_, idx) => ({ index: idx + 1, placed: [] }));
+      const spaces = boards.map(createBoardSpace);
       const unplaced = [];
       for (const p of parts) {
         let best = null;
-        for (const board of boards) {
-          const occupied = board.placed.flatMap(placedOccupancyBoxes);
-          const xs = new Set([0]);
-          const ys = new Set([0]);
-          for (const b of occupied) {
-            xs.add(Math.max(0, b.x + b.w + spacing));
-            ys.add(Math.max(0, b.y + b.h + spacing));
-            xs.add(Math.max(0, b.x - spacing));
-            ys.add(Math.max(0, b.y - spacing));
-          }
-          const rotations = p.kind === "spacer" ? [false] : [false, true];
-          for (const rotated of rotations) {
-            const w = rotated ? p.width : p.length;
-            const h = rotated ? p.length : p.width;
-            const local = localOccupancyBoxes(p, rotated);
-            for (const x of [...xs].sort((a, b) => a - b)) for (const y of [...ys].sort((a, b) => a - b)) {
-              if (x + w > SHEET_W + EPS || y + h > SHEET_H + EPS) continue;
-              const candidate = local.map(b => ({ x: x + b.x, y: y + b.y, w: b.w, h: b.h }));
-              if (candidate.some(a => occupied.some(b => boxesConflict(a, b, spacing)))) continue;
-              const usedRight = Math.max(x + w, ...occupied.map(b => b.x + b.w), 0);
-              const usedBottom = Math.max(y + h, ...occupied.map(b => b.y + b.h), 0);
-              const score = [usedBottom, usedRight, y, x];
-              if (!best || isLower(score, best.score)) best = { board, x, y, w, h, rotated, score };
+        for (const space of spaces) {
+          for (const { rotated, w, h, boxes } of templates.get(p)) {
+            for (const x of space.xs) {
+              if (x + w > SHEET_W + EPS) break;
+              for (const y of space.ys) {
+                if (y + h > SHEET_H + EPS) break;
+                // Score first: it is cheap, and a worse spot needs no overlap test.
+                const score = [Math.max(y + h, space.bottom), Math.max(x + w, space.right), y, x];
+                if (best && !isLower(score, best.score)) continue;
+                if (overlapsAny(boxes, x, y, space.occupied, spacing)) continue;
+                best = { space, x, y, w, h, rotated, boxes, score };
+              }
             }
           }
-          if (best && best.board === board) break;
+          if (best) break;
         }
         if (!best) { unplaced.push(p); continue; }
-        best.board.placed.push({ ...p, x: best.x, y: best.y, w: best.w, h: best.h, rotated: best.rotated });
+        best.space.board.placed.push({ ...p, x: best.x, y: best.y, w: best.w, h: best.h, rotated: best.rotated });
+        occupy(best.space, best.boxes, best.x, best.y, spacing);
       }
       return { boards, unplaced };
+    }
+    // Running totals for one board, updated only when a part is placed on it.
+    function createBoardSpace(board) {
+      return { board, occupied: [], right: 0, bottom: 0, xs: [0], ys: [0] };
+    }
+    function occupy(space, boxes, x, y, spacing) {
+      const xs = new Set(space.xs), ys = new Set(space.ys);
+      for (const local of boxes) {
+        const b = { x: x + local.x, y: y + local.y, w: local.w, h: local.h };
+        space.occupied.push(b);
+        space.right = Math.max(space.right, b.x + b.w);
+        space.bottom = Math.max(space.bottom, b.y + b.h);
+        xs.add(Math.max(0, b.x + b.w + spacing)).add(Math.max(0, b.x - spacing));
+        ys.add(Math.max(0, b.y + b.h + spacing)).add(Math.max(0, b.y - spacing));
+      }
+      space.xs = [...xs].sort((a, b) => a - b);
+      space.ys = [...ys].sort((a, b) => a - b);
+    }
+    function overlapsAny(boxes, x, y, occupied, spacing) {
+      for (const local of boxes) {
+        const a = { x: x + local.x, y: y + local.y, w: local.w, h: local.h };
+        for (const b of occupied) if (boxesConflict(a, b, spacing)) return true;
+      }
+      return false;
     }
 
     function buildCapsulePath(x, y, w, h) {
@@ -3771,6 +3802,13 @@
       }
       return pts;
     }
+    function boundsOf(points, pad = 1e-5) {
+      const xs = points.map(p => p[0]), ys = points.map(p => p[1]);
+      return { x0: Math.min(...xs) - pad, x1: Math.max(...xs) + pad, y0: Math.min(...ys) - pad, y1: Math.max(...ys) + pad };
+    }
+    function boundsTouch(a, b) {
+      return a.x0 <= b.x1 && a.x1 >= b.x0 && a.y0 <= b.y1 && a.y1 >= b.y0;
+    }
     function unionMemberBoundarySVG(board, strokeW) {
       const polygons = board.placed
         .filter(item => ["member", "test", "cross", "pin", "spacer"].includes(item.kind))
@@ -3782,17 +3820,22 @@
           return memberPolygonPoints(item);
         });
       if (!polygons.length) return "";
-      const edges = [];
-      polygons.forEach((poly, polygonIndex) => {
-        for (let i = 0; i < poly.length; i++) edges.push({ a: poly[i], b: poly[(i + 1) % poly.length], polygonIndex });
-      });
+      const polyBounds = polygons.map(poly => boundsOf(poly));
+      const polyEdges = polygons.map((poly, polygonIndex) => poly.map((a, i) => {
+        const b = poly[(i + 1) % poly.length];
+        return { a, b, polygonIndex, bounds: boundsOf([a, b]) };
+      }));
+      const edges = polyEdges.flat();
       const pieces = [], snap = n => Math.round(n * 100000) / 100000;
       for (let ei = 0; ei < edges.length; ei++) {
         const edge = edges[ei], ts = [0, 1];
-        for (let ej = 0; ej < edges.length; ej++) {
-          if (ei === ej) continue;
-          addSplitParameters(edge.a, edge.b, edges[ej].a, edges[ej].b, ts);
-        }
+        polyEdges.forEach((others, pi) => {
+          if (!boundsTouch(edge.bounds, polyBounds[pi])) return;
+          for (const other of others) {
+            if (other === edge || !boundsTouch(edge.bounds, other.bounds)) continue;
+            addSplitParameters(edge.a, edge.b, other.a, other.b, ts);
+          }
+        });
         ts.sort((a, b) => a - b);
         const uniq = ts.filter((t, i) => !i || t - ts[i - 1] > 1e-8);
         for (let k = 0; k < uniq.length - 1; k++) {
@@ -3801,7 +3844,8 @@
           const p = [edge.a[0] + (edge.b[0] - edge.a[0]) * t0, edge.a[1] + (edge.b[1] - edge.a[1]) * t0];
           const q = [edge.a[0] + (edge.b[0] - edge.a[0]) * t1, edge.a[1] + (edge.b[1] - edge.a[1]) * t1];
           const mid = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
-          const hidden = polygons.some((poly, pi) => pi !== edge.polygonIndex && pointInPolygon(mid, poly) === 1);
+          const hidden = polygons.some((poly, pi) => pi !== edge.polygonIndex &&
+            boundsTouch(edge.bounds, polyBounds[pi]) && pointInPolygon(mid, poly) === 1);
           if (!hidden) pieces.push([p, q]);
         }
       }
@@ -3960,31 +4004,26 @@
       URL.revokeObjectURL(url);
     }
 
+    // Repacks only when the parts list or board settings actually differ.
+    // The parts list is cheap to rebuild, so nothing has to remember to invalidate.
     const LayoutCache = (() => {
-      let modelRevision = 0;
       let cachedKey = "";
-      let cachedParts = null;
       let cachedPacking = null;
-      function invalidate() { modelRevision += 1; cachedKey = ""; cachedParts = null; cachedPacking = null; }
-      function key() {
-        const spacing = state.settings.layoutMode === "shared-line" ? 0 : state.settings.partSpacing;
-        return [modelRevision, state.settings.boardCount, state.settings.sheetWidth, state.settings.sheetHeight, spacing, state.settings.layoutMode].join("|");
-      }
       function get() {
-        const nextKey = key();
-        if (nextKey !== cachedKey) {
-          cachedParts = buildAllCutParts();
-          cachedPacking = cachedParts.parts.length
-            ? packPartsOnBoards(cachedParts.parts, state.settings.boardCount, state.settings.layoutMode === "shared-line" ? 0 : state.settings.partSpacing)
+        const cut = buildAllCutParts();
+        const { boardCount, sheetWidth, sheetHeight, layoutMode, partSpacing } = state.settings;
+        const spacing = layoutMode === "shared-line" ? 0 : partSpacing;
+        const key = JSON.stringify([boardCount, sheetWidth, sheetHeight, spacing, layoutMode, cut.parts]);
+        if (key !== cachedKey) {
+          cachedPacking = cut.parts.length
+            ? packPartsOnBoards(cut.parts, boardCount, spacing)
             : { boards: [], unplaced: [], oversized: [] };
-          cachedKey = nextKey;
+          cachedKey = key;
         }
-        return { ...cachedParts, ...cachedPacking };
+        return { ...cut, ...cachedPacking };
       }
-      return Object.freeze({ get, invalidate });
+      return Object.freeze({ get });
     })();
-
-    window.LayoutCache = LayoutCache;
 
     let previewTimer = null;
     function schedulePreview() {
@@ -4424,7 +4463,7 @@
 
     const cutModal = document.getElementById("cutLayoutModal");
     document.getElementById("openCutLayoutBtn").addEventListener("click", () => {
-      if (!window.__openingTestLayout) { window.__testLayoutParts = null; LayoutCache.invalidate(); }
+      if (!window.__openingTestLayout) window.__testLayoutParts = null;
       window.__openingTestLayout = false;
       document.getElementById("cutLayoutSubtitle").textContent = Array.isArray(window.__testLayoutParts) ? "Test specimens · single-line labels · use the same sheet controls and SVG export" : "12\" × 12\" sheets · Members, Cross-Supports, 0.5\" Spacers & Tapered Pins";
       renderCutLayoutModal();
@@ -4537,7 +4576,6 @@
     document.getElementById("removeBoardBtn").addEventListener("click", () => {
       if (state.settings.boardCount > 1) {
         state.settings.boardCount -= 1;
-        LayoutCache.invalidate();
         renderCutLayoutModal();
       }
     });
@@ -4549,7 +4587,6 @@
       setDistanceInput(document.getElementById("sheetHeightInput"), state.settings.sheetHeight, DISTANCE_SETTING_SPECS.sheetHeight);
       document.documentElement.style.setProperty("--print-sheet-width", state.settings.sheetWidth + "in");
       document.documentElement.style.setProperty("--print-sheet-height", state.settings.sheetHeight + "in");
-      LayoutCache.invalidate();
       renderCutLayoutModal();
     }
     document.getElementById("sheetWidthInput").addEventListener("change", setSheetSize);
@@ -4557,7 +4594,6 @@
     document.getElementById("partSpacingInput").addEventListener("change", e => {
       state.settings.partSpacing = Math.min(1, Math.max(0, fromDisplayDistance(e.target.value) || 0));
       setDistanceInput(e.target, state.settings.partSpacing, DISTANCE_SETTING_SPECS.partSpacing);
-      LayoutCache.invalidate();
       renderCutLayoutModal();
     });
     document.getElementById("layoutModeInput").addEventListener("change", e => {
@@ -4565,7 +4601,6 @@
       const spacingInput = document.getElementById("partSpacingInput");
       setDistanceInput(spacingInput, state.settings.layoutMode === "shared-line" ? 0 : state.settings.partSpacing, DISTANCE_SETTING_SPECS.partSpacing);
       spacingInput.disabled = state.settings.layoutMode === "shared-line";
-      LayoutCache.invalidate();
       renderCutLayoutModal();
     });
     document.getElementById("printSheetsBtn").addEventListener("click", () => {
@@ -5373,7 +5408,6 @@
         }
       }});
       window.__testLayoutParts=parts; window.__openingTestLayout=true;
-      if(window.LayoutCache&&LayoutCache.invalidate) LayoutCache.invalidate();
       // Keep the generator open underneath the layout tool so closing the
       // layout returns to the current specimen selections.
       document.getElementById('openCutLayoutBtn').click();

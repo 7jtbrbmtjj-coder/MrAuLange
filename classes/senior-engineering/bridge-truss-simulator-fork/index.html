@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<!-- saved from url=(0471)https://mistralaifilesapiprodswe.blob.core.windows.net/document-library/development/050da474-b317-4cd6-bf0b-9b1ef88fd079/01a243ec-eea6-72e1-8f63-51ca6296e229/2996a84c-d87e-45b5-973c-5f1335a7e503/raw.html?se=2026-12-05T03%3A02%3A58Z&sp=r&sv=2026-02-06&sr=b&skoid=29aa7cdf-e8a2-4414-a9fe-1a60de1a41bd&sktid=4fbc1168-2984-4d17-af19-ac5138c2378e&skt=2026-12-05T02%3A32%3A58Z&ske=2026-12-05T03%3A32%3A58Z&sks=b&skv=2026-02-06&sig=ZkfEWig2B8s1meWxJzcIAytFjN3KHtBPdz5Aqd7AHXA%3D -->
+<html lang="en" style="--print-sheet-width: 12in; --print-sheet-height: 12in;"><head><meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
+  
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>2D Bridge Truss Simulator — Fork</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="history.css">
+  <link rel="stylesheet" href="test-material-generator.css">
+</head>
+<body>
+  <header class="toolbar">
+    <span class="file-badge" title="Saved bridge design file">File: <strong id="designFileName">unsaved design</strong></span>
+    <div class="tool-group">
+      <button id="saveDesignBtn">Save Design</button>
+      <button id="saveAsDesignBtn">Save As</button>
+      <button id="loadDesignBtn">Load Design</button>
+      <button id="historyBtn">History</button>
+      <button id="newFileBtn">New File</button>
+      <input type="file" id="loadDesignInput" accept=".json,application/json" hidden="">
+      <span id="fileLinkStatus" style="font-size:11px;opacity:.75;align-self:center">Autosave-to-file unavailable in this browser — Save downloads a copy; work is kept in this browser</span>
+      <button id="clearAllBtn" class="danger">Clear All</button>
+    </div>
+    <div class="tool-group">
+      <label>
+        Support Type:
+        <select id="supportToolType">
+          <option value="pin">Pin (X &amp; Y)</option>
+          <option value="roller">Roller (Y only)</option>
+          <option value="none">None (Free)</option>
+        </select>
+      </label>
+    </div>
+    <div class="tool-group">
+      <details class="settings-dropdown" id="settingsDropdown">
+        <summary aria-haspopup="true">Settings</summary>
+        <div class="settings-popover">
+          <div class="settings-tabs" role="tablist" aria-label="Settings options">
+            <button type="button" role="tab" id="testingSettingsTab" aria-controls="testingSettingsPane" aria-selected="true">Testing</button>
+            <button type="button" role="tab" id="memberDefaultsTab" aria-controls="memberDefaultsPane" aria-selected="false">New Member Defaults</button>
+            <button type="button" role="tab" id="unitsTab" aria-controls="unitsPane" aria-selected="false">Units</button>
+          </div>
+          <section class="settings-pane" id="testingSettingsPane" role="tabpanel" aria-labelledby="testingSettingsTab">
+            <label class="settings-load-row">
+              Load Multiplier
+              <input type="range" id="loadMultSlider" min="0" max="5" step="0.1" value="1">
+              <span id="loadMultVal">1.0x</span>
+            </label>
+            <label>
+              <input type="checkbox" id="useTestDataToggle">
+              Use test data (<span id="sheetThicknessLabel">3.18 mm</span> material)
+            </label>
+            <div class="field-row">
+              <span>Elastic Mod E (psi)</span>
+              <input type="number" id="matModulus" step="50000" min="1000" value="1500000">
+            </div>
+            <div class="field-row">
+              <span>Default Load (N, down)</span>
+              <input type="number" id="defLoadN" step="10" value="-100">
+            </div>
+            <div class="field-row">
+              <span>Deflection Scale</span>
+              <input type="number" id="deflectScale" step="5" min="1" value="40">
+            </div>
+          </section>
+          <section class="settings-pane" id="unitsPane" role="tabpanel" aria-labelledby="unitsTab" hidden>
+            <div class="field-row">
+              <span>Distance units</span>
+              <div class="unit-toggle" role="group" aria-label="Distance units">
+                <button type="button" id="metricUnitsBtn" aria-pressed="true">Metric (mm)</button>
+                <button type="button" id="imperialUnitsBtn" aria-pressed="false">Imperial (in)</button>
+              </div>
+            </div>
+          </section>
+          <section class="settings-pane" id="memberDefaultsPane" role="tabpanel" aria-labelledby="memberDefaultsTab" hidden>
+            <div class="field-row">
+              <span>Default Body Width (<span data-distance-unit-label>mm</span>)</span>
+              <input type="number" id="defWidth" step="0.125" min="0.125" max="2" value="0.5">
+            </div>
+            <div class="field-row">
+              <span>Tensile Cap (N, per piece)</span>
+              <input type="number" id="defTensile" step="10" min="1" value="500">
+            </div>
+            <div class="field-row">
+              <span>Compressive Cap (N, per piece)</span>
+              <input type="number" id="defCompressive" step="10" min="1" value="300">
+            </div>
+          </section>
+        </div>
+      </details>
+    </div>
+    <div class="tool-group">
+      <label title="Inside distance between the two truss sides">
+        Bridge Width (<span data-distance-unit-label>mm</span>):
+        <input type="number" id="bridgeWidthInput" style="width:70px">
+      </label>
+    </div>
+    <div class="tool-group">
+      <label>
+        <input type="checkbox" id="snapToggle" checked="">
+        Snap
+      </label>
+      <label>
+        Grid (<span data-distance-unit-label>mm</span>):
+        <input type="number" id="gridSizeSelect" min="0.05" max="11" step="any" value="0.5" style="width:70px">
+      </label>
+    </div>
+    <div class="tool-group">
+      <label>
+        <input type="checkbox" id="showForcesToggle" checked="">
+        Forces
+      </label>
+      <label>
+        <input type="checkbox" id="showReactionsToggle" checked="">
+        Reactions
+      </label>
+      <label>
+        <input type="checkbox" id="showDeflectionToggle" checked="">
+        Deflect
+      </label>
+    </div>
+    <div class="tool-group" id="toolButtons">
+      <button data-tool="select" class="active">Select / Move</button>
+      <button data-tool="node">Add Node</button>
+      <button data-tool="member">Add Member</button>
+      <button data-tool="support">Set Support</button>
+      <button data-tool="load">Apply Load</button>
+      <button id="resetViewBtn">Reset View</button>
+      <button data-tool="delete" class="danger">Delete</button>
+      <button id="openCutLayoutBtn">Cut Layout</button>
+      <button id="openTestDataBtn">Test Data</button>
+      <button id="open3dBtn">3D View</button>
+    </div>
+  </header>
+  <main class="workspace-shell">
+    <div class="canvas-wrap">
+      <canvas id="trussCanvas" width="1350" height="701"></canvas>
+      <div class="canvas-status-stack">
+        <div class="status-banner status-warn" id="solverStatus">Add at least 2 nodes and 1 member.</div>
+        <details class="canvas-legend">
+          <summary>Force Vibrancy Legend</summary>
+          <div class="card legend-scale">
+            <div class="legend-color-row"><span>Tension 0-100%+</span><div class="bar-tension"></div></div>
+            <div class="legend-color-row"><span>Compression 0-100%+</span><div class="bar-comp"></div></div>
+            <div class="legend-status-row">
+              <div class="legend-outline-row"><span class="legend-outline-swatch legend-failed"></span><span>Failed</span></div>
+              <div class="legend-outline-row"><span class="legend-outline-swatch legend-no-data"></span><span>No data</span></div>
+            </div>
+          </div>
+        </details>
+      </div>
+      <div class="canvas-hud" id="hudText">Coords: (-1.00", 14.00") | Zoom: 100% | Tool: SELECT</div>
+    </div>
+    <aside class="inspector">
+      <div>
+        <div class="section-title" tabindex="0" role="button" aria-expanded="true">Selection Inspector</div>
+        <div class="card" id="selectionPanel"><p class="hint">Click a node or member to edit its properties.</p></div>
+      </div>
+      <div>
+        <div class="section-title" tabindex="0" role="button" aria-expanded="true">Cut Layout Preview</div>
+        <div class="card">
+          <p class="hint" id="previewNote">Add members to see the cut layout.</p>
+          <div id="previewBoards" title="Open the full cut layout"></div>
+        </div>
+      </div>
+      <div>
+        <div class="section-title" tabindex="0" role="button" aria-expanded="true">Member Forces &amp; Capacity</div>
+        <div class="card">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Force (N)</th>
+                <th>Hole Tear-Out (both sides)</th>
+                <th>Member Capacity (both sides)</th>
+                <th>% Used</th>
+                <th>Weak Point</th>
+              </tr>
+            </thead>
+            <tbody id="forceTableBody"><tr><td colspan="6" class="hint" style="text-align:center;">No members yet</td></tr></tbody>
+          </table>
+          <p class="hint">Force is for the whole bridge; capacities combine both truss sides. Tension uses strip capacity, with hole tear-out shown separately; % used reflects the weakest available mode.</p>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Cut Layout Modal -->
+  <div class="modal-backdrop" id="cutLayoutModal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div>        <strong>Cut Layout</strong><div id="cutLayoutSubtitle" style="font-size:12px;color:var(--text-muted);margin-top:3px;">Board layout and cut details</div></div>
+        <button id="closeCutLayoutBtn">Close</button>
+      </div>
+      <div class="modal-controls">
+        <button id="addBoardBtn" class="primary">+ Add Board</button>
+        <button id="removeBoardBtn">- Remove Board</button>
+        <span>Boards: <strong id="boardCountLabel">1</strong></span>
+        <label>
+          Sheet W (<span data-distance-unit-label>mm</span>):
+          <input type="number" id="sheetWidthInput">
+        </label>
+        <label>
+          Sheet H (<span data-distance-unit-label>mm</span>):
+          <input type="number" id="sheetHeightInput">
+        </label>
+        <label>
+          Part Spacing (<span data-distance-unit-label>mm</span>):
+          <input type="number" id="partSpacingInput" step="0.015625" min="0" max="1" value="0.0625" title="Clear spacing between parts; exported part dimensions are unchanged">
+        </label>
+        <label title="Choose whether parts keep the selected spacing or share coincident cut lines">
+          Layout Mode:
+          <select id="layoutModeInput">
+            <option value="no-overlap">No overlap</option>
+            <option value="shared-line">Allow shared-line overlap</option>
+          </select>
+        </label>
+        <button id="printSheetsBtn">Print 1:1 Sheets</button>
+        <span class="zoom-controls" aria-label="Layout preview zoom controls">
+          <button type="button" id="zoomOutBtn" title="Zoom out">-</button>
+          <button type="button" id="zoomResetBtn" title="Reset zoom"><span id="zoomLevelLabel">100%</span></button>
+          <button type="button" id="zoomInBtn" title="Zoom in">+</button>
+          <button type="button" id="zoomFitBtn" title="Fit boards to the available width">Fit</button>
+        </span>
+      </div>
+      <div class="boards-scroll" id="boardsContainer"></div>
+    </div>
+  </div>
+
+  <!-- Break Test Data Modal -->
+  <div class="modal-backdrop" id="testDataModal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div>
+          <strong>Break Test Data</strong>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:2px;"><span id="testDataThicknessLabel">3.18 mm</span> MDF starter values use generic assumptions; they are theoretical, not measured or safety-rated. Replace them with physical break tests.</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button id="testPieceLayoutBtn" type="button">Test Material Generator</button>
+          <button id="exportTestCsvBtn">Export CSV</button>
+          <button id="importTestCsvBtn">Import CSV</button>
+          <input type="file" id="importTestCsvInput" accept=".csv,text/csv" hidden="">
+          <button id="closeTestDataBtn">Close</button>
+        </div>
+      </div>
+      <div class="modal-controls">
+        <label>
+          <input type="checkbox" id="modalUseTestDataToggle">
+          Use test data in solver
+        </label>
+        <span id="testDataStatusText" class="hint"></span>
+      </div>
+      <div class="test-scroll" id="testDataBody">
+        <div class="test-section">
+          <h3>Compression Tests</h3>
+          <p class="hint">Length × width in <span id="distanceDataUnitDescription">millimetres</span>. Break load in newtons. Click a box to enter trials.</p>
+          <div class="test-table-wrap"><table class="test-table" id="compTestTable"></table></div>
+          <div class="test-bar">
+            <input id="newCompLenInput" type="number" step="any" min="0.01" placeholder="new length (in)">
+            <button id="addCompLenBtn">+ Add length</button>
+            <input id="newCompWidInput" type="number" step="any" min="0.01" placeholder="new width (in)">
+            <button id="addCompWidBtn">+ Add width</button>
+          </div>
+        </div>
+        <div class="test-section">
+          <h3>Hole Tear-Out Tests</h3>
+          <p class="hint">Pull on a real <span id="holeTestDiameterLabel">7.6 mm</span> hole until the end fails. Hole-to-edge distance is measured from the hole edge to the member end edge.</p>
+          <div class="test-table-wrap"><table class="test-table" id="holeTestTable"></table></div>
+          <div class="test-bar">
+            <input id="newHoleToEdgeDistanceInput" type="number" step="any" min="0.001" placeholder="hole-to-edge distance (in)">
+            <button id="addHoleToEdgeDistanceBtn">+ Add hole-to-edge distance</button>
+          </div>
+        </div>
+        <div class="test-section">
+          <h3>Tension Tests</h3>
+          <p class="hint">Pull a plain strip (no hole) until it breaks. Strip width in <span id="tensionWidthUnitDescription">millimetres</span>.</p>
+          <div class="test-table-wrap"><table class="test-table" id="tensTestTable"></table></div>
+          <div class="test-bar">
+            <input id="newTensWidthInput" type="number" step="any" min="0.01" placeholder="new strip width (in)">
+            <button id="addTensWidthBtn">+ Add strip width</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Trial Editor Dialog -->
+  <dialog class="trial-dialog" id="trialDialog">
+    <h3 id="trialDialogTitle" style="margin-bottom:4px;"></h3>
+    <p class="hint" id="trialDialogSub" style="margin-bottom:10px;"></p>
+    <div id="trialRowsContainer"></div>
+    <div style="display:flex;gap:8px;margin-top:8px;">
+      <button type="button" id="addTrialRowBtn">+ Add trial</button>
+      <button type="button" id="doneTrialDialogBtn" class="primary">Done</button>
+    </div>
+    <div class="plain-status" id="trialDialogStats"></div>
+  </dialog>
+  
+  <div id="historyModal" role="dialog" aria-modal="true" aria-labelledby="historyTitle">
+    <div class="hist-panel">
+      <div class="hist-head">
+        <strong id="historyTitle">Design History</strong>
+        <button id="historyCloseBtn" type="button">Close</button>
+      </div>
+      <div class="hist-list" id="historyList"></div>
+    </div>
+  </div>
+
+
+  <script src="core.js"></script>
+  <script src="geometry.js"></script>
+  <script src="solver.js"></script>
+  <script src="rendering.js"></script>
+  <script src="test-data.js"></script>
+  <script src="cut-layout.js"></script>
+  <script src="ui.js"></script>
+  <script src="design-storage.js"></script>
+
+  <div id="view3d" style="display:none;position:fixed;inset:0;z-index:200;background:#0f172a;color:#e2e8f0;flex-direction:column;font:14px system-ui,sans-serif">
+    <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:10px 14px;background:#1e293b">
+      <strong>3D Preview (<span id="v3ThicknessLabel">3.18 mm</span> Stepped MDF Cross-Supports &amp; Tapered Pins)</strong>
+      <label>Gap between sides (<span data-distance-unit-label>mm</span>) <input type="number" id="v3Gap" style="width:70px"></label>
+      <label>Spread layers <input type="range" id="v3Spread" min="0" max="1" step="0.05" value="0"></label>
+      <button id="v3Reset">Reset View</button>
+      <button id="v3Close">Close</button>
+      <span style="color:#94a3b8">Drag to rotate, scroll to zoom</span>
+    </div>
+    <div style="display:flex;flex:1;min-height:0;flex-wrap:wrap">
+      <canvas id="v3Canvas" style="flex:3 1 420px;min-width:0;height:100%;touch-action:none;cursor:grab"></canvas>
+      <div id="v3Info" style="flex:1 1 260px;max-height:100%;overflow:auto;padding:12px;box-sizing:border-box;background:#111c30"></div>
+    </div>
+  </div>
+  <script src="view3d.js"></script>
+
+  
+  <div id="tplModal" role="dialog" aria-modal="true" aria-labelledby="tplTitle">
+    <div class="tpl-shell">
+      <div class="tpl-header">
+        <div><h2 id="tplTitle">Test Material Generator</h2><p>Select specimen sizes and quantities. The cut layout uses the same high-quality specimen geometry shown in each preview.</p></div>
+        <button id="tplClose" type="button">Close</button>
+      </div>
+      <div class="tpl-body">
+        <div class="tpl-groups" id="tplGroups"></div>
+        <aside class="tpl-summary">
+          <h3>Selected specimens</h3>
+          <div class="tpl-queue" id="tplQueue" aria-live="polite"><div class="tpl-empty">No specimens selected.</div></div>
+          <div class="tpl-total"><span>Total pieces</span><strong id="tplTotal">0</strong></div>
+          <div class="tpl-actions">
+            <button type="button" class="primary" id="tplOpenLayout">Open Layout Tool</button>
+            <button type="button" id="tplPreview">Print / Save PDF</button>
+            <button type="button" id="tplExportSvg">Export SVG sheet</button>
+            <button type="button" id="tplClear">Clear selection</button>
+          </div>
+          <p class="tpl-help">PDF uses the browser print dialog. Choose “Save as PDF.” SVG exports one organized sheet containing every selected specimen.</p>
+        </aside>
+      </div>
+    </div>
+  </div>
+  <script src="test-material-generator.js"></script>
+
+</body></html>

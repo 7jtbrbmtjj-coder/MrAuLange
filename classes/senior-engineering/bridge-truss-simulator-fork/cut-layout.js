@@ -67,25 +67,19 @@ function packPartsOnBoards(parts, boardCount, spacing) {
     (a, b) => b.length * b.width - a.length * a.width,
     (a, b) => b.width - a.width || b.length - a.length
   ];
-  const rules = [
-    (f, w, h) => [Math.min(f.w - w, f.h - h), Math.max(f.w - w, f.h - h)],
-    (f, w, h) => [f.y + h, f.x],
-    (f, w, h) => [f.x + w, f.y]
-  ];
   let best = null;
   for (const order of orders) {
-    for (const rule of rules) {
-      const result = packOnce([...usable].sort(order), boardCount, spacing, SHEET_W, SHEET_H, rule);
-      const score = [
-        result.unplaced.length,
-        result.boards.filter(b => b.placed.length).length,
-        result.unplaced.reduce((sum, p) => sum + p.length * p.width, 0)
-      ];
-      if (!best || isLower(score, best.score)) best = { ...result, score };
-    }
+    const result = packOnce([...usable].sort(order), boardCount, spacing, SHEET_W, SHEET_H);
+    const score = [
+      result.unplaced.length,
+      result.boards.filter(b => b.placed.length).length,
+      result.unplaced.reduce((sum, p) => sum + p.length * p.width, 0)
+    ];
+    if (!best || isLower(score, best.score)) best = { ...result, score };
   }
   return { boards: best.boards, unplaced: best.unplaced, oversized };
 }
+
 function isLower(a, b) {
   for (let i = 0; i < a.length; i++) {
     if (Math.abs(a[i] - b[i]) > 1e-6) return a[i] < b[i];
@@ -123,41 +117,66 @@ function boxesConflict(a, b, spacing) {
          a.y - half < b.y + b.h + half - 1e-6 &&
          a.y + a.h + half > b.y - half + 1e-6;
 }
-function packOnce(parts, boardCount, spacing, SHEET_W, SHEET_H, rule) {
+function packOnce(parts, boardCount, spacing, SHEET_W, SHEET_H) {
   const EPS = 1e-6;
   const boards = Array.from({ length: boardCount }, (_, idx) => ({ index: idx + 1, placed: [] }));
+  // Per-board working data, updated only when a part lands on that board.
+  const states = boards.map(board => ({
+    board,
+    occupied: [],
+    xSet: new Set([0]),
+    ySet: new Set([0]),
+    xs: [0],
+    ys: [0],
+    right: 0,
+    bottom: 0
+  }));
   const unplaced = [];
+  const ascending = (a, b) => a - b;
+
+  function addToState(s, item) {
+    for (const b of placedOccupancyBoxes(item)) {
+      s.occupied.push(b);
+      s.xSet.add(Math.max(0, b.x + b.w + spacing));
+      s.ySet.add(Math.max(0, b.y + b.h + spacing));
+      s.xSet.add(Math.max(0, b.x - spacing));
+      s.ySet.add(Math.max(0, b.y - spacing));
+      s.right = Math.max(s.right, b.x + b.w);
+      s.bottom = Math.max(s.bottom, b.y + b.h);
+    }
+    s.xs = [...s.xSet].sort(ascending);
+    s.ys = [...s.ySet].sort(ascending);
+  }
+
   for (const p of parts) {
     let best = null;
-    for (const board of boards) {
-      const occupied = board.placed.flatMap(placedOccupancyBoxes);
-      const xs = new Set([0]);
-      const ys = new Set([0]);
-      for (const b of occupied) {
-        xs.add(Math.max(0, b.x + b.w + spacing));
-        ys.add(Math.max(0, b.y + b.h + spacing));
-        xs.add(Math.max(0, b.x - spacing));
-        ys.add(Math.max(0, b.y - spacing));
-      }
-      const rotations = p.kind === "spacer" ? [false] : [false, true];
-      for (const rotated of rotations) {
-        const w = rotated ? p.width : p.length;
-        const h = rotated ? p.length : p.width;
-        const local = localOccupancyBoxes(p, rotated);
-        for (const x of [...xs].sort((a, b) => a - b)) for (const y of [...ys].sort((a, b) => a - b)) {
+    const rotations = p.kind === "spacer" ? [false] : [false, true];
+    const shapes = rotations.map(rotated => ({
+      rotated,
+      w: rotated ? p.width : p.length,
+      h: rotated ? p.length : p.width,
+      local: localOccupancyBoxes(p, rotated)
+    }));
+    for (const s of states) {
+      const { occupied, xs, ys } = s;
+      for (const { rotated, w, h, local } of shapes) {
+        for (const x of xs) for (const y of ys) {
           if (x + w > SHEET_W + EPS || y + h > SHEET_H + EPS) continue;
-          const candidate = local.map(b => ({ x: x + b.x, y: y + b.y, w: b.w, h: b.h }));
-          if (candidate.some(a => occupied.some(b => boxesConflict(a, b, spacing)))) continue;
-          const usedRight = Math.max(x + w, ...occupied.map(b => b.x + b.w), 0);
-          const usedBottom = Math.max(y + h, ...occupied.map(b => b.y + b.h), 0);
-          const score = [usedBottom, usedRight, y, x];
-          if (!best || isLower(score, best.score)) best = { board, x, y, w, h, rotated, score };
+          const clash = local.some(l => {
+            const a = { x: x + l.x, y: y + l.y, w: l.w, h: l.h };
+            return occupied.some(b => boxesConflict(a, b, spacing));
+          });
+          if (clash) continue;
+          const score = [Math.max(y + h, s.bottom), Math.max(x + w, s.right), y, x];
+          if (!best || isLower(score, best.score)) best = { state: s, x, y, w, h, rotated, score };
         }
       }
-      if (best && best.board === board) break;
+      if (best) break;
     }
     if (!best) { unplaced.push(p); continue; }
-    best.board.placed.push({ ...p, x: best.x, y: best.y, w: best.w, h: best.h, rotated: best.rotated });
+    const item = { ...p, x: best.x, y: best.y, w: best.w, h: best.h, rotated: best.rotated };
+    best.state.board.placed.push(item);
+    addToState(best.state, item);
   }
   return { boards, unplaced };
 }
@@ -698,4 +717,3 @@ function renderCutLayoutModal() {
     });
   });
 }
-

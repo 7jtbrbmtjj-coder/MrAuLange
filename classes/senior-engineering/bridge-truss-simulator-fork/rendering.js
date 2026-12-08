@@ -569,7 +569,6 @@ function syncUI() {
 }
 
 function solveAndUpdate() {
-  LayoutCache?.invalidate();
   solveTruss();
   syncUI();
   draw();

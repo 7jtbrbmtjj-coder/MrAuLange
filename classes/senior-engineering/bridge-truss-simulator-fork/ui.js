@@ -311,7 +311,7 @@ document.addEventListener("keydown", e => {
 
 const cutModal = document.getElementById("cutLayoutModal");
 document.getElementById("openCutLayoutBtn").addEventListener("click", () => {
-  if (!window.__openingTestLayout) { window.__testLayoutParts = null; LayoutCache.invalidate(); }
+  if (!window.__openingTestLayout) window.__testLayoutParts = null;
   window.__openingTestLayout = false;
   renderCutLayoutModal();
   cutModal.classList.add("open");
@@ -423,7 +423,6 @@ document.getElementById("addBoardBtn").addEventListener("click", () => {
 document.getElementById("removeBoardBtn").addEventListener("click", () => {
   if (state.settings.boardCount > 1) {
     state.settings.boardCount -= 1;
-    LayoutCache.invalidate();
     renderCutLayoutModal();
   }
 });
@@ -435,7 +434,6 @@ function setSheetSize() {
   setDistanceInput(document.getElementById("sheetHeightInput"), state.settings.sheetHeight, DISTANCE_SETTING_SPECS.sheetHeight);
   document.documentElement.style.setProperty("--print-sheet-width", state.settings.sheetWidth + "in");
   document.documentElement.style.setProperty("--print-sheet-height", state.settings.sheetHeight + "in");
-  LayoutCache.invalidate();
   renderCutLayoutModal();
 }
 document.getElementById("sheetWidthInput").addEventListener("change", setSheetSize);
@@ -443,7 +441,6 @@ document.getElementById("sheetHeightInput").addEventListener("change", setSheetS
 document.getElementById("partSpacingInput").addEventListener("change", e => {
   state.settings.partSpacing = Math.min(1, Math.max(0, fromDisplayDistance(e.target.value) || 0));
   setDistanceInput(e.target, state.settings.partSpacing, DISTANCE_SETTING_SPECS.partSpacing);
-  LayoutCache.invalidate();
   renderCutLayoutModal();
 });
 document.getElementById("layoutModeInput").addEventListener("change", e => {
@@ -451,7 +448,6 @@ document.getElementById("layoutModeInput").addEventListener("change", e => {
   const spacingInput = document.getElementById("partSpacingInput");
   setDistanceInput(spacingInput, state.settings.layoutMode === "shared-line" ? 0 : state.settings.partSpacing, DISTANCE_SETTING_SPECS.partSpacing);
   spacingInput.disabled = state.settings.layoutMode === "shared-line";
-  LayoutCache.invalidate();
   renderCutLayoutModal();
 });
 document.getElementById("printSheetsBtn").addEventListener("click", () => {

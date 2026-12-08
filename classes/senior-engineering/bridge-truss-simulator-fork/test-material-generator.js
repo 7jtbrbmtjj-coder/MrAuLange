@@ -60,7 +60,6 @@
         }
       }});
       window.__testLayoutParts=parts; window.__openingTestLayout=true;
-      if(window.LayoutCache&&LayoutCache.invalidate) LayoutCache.invalidate();
       // Keep the generator open underneath the layout tool so closing the
       // layout returns to the current specimen selections.
       document.getElementById('openCutLayoutBtn').click();

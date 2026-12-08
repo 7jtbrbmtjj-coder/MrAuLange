@@ -161,6 +161,7 @@ document.querySelectorAll("#toolButtons button[data-tool]").forEach(btn => {
     state.ui.memberStartNodeId = null;
     document.querySelectorAll("#toolButtons button[data-tool]").forEach(b => b.classList.remove("active"));
     btn.classList.add("active");
+    document.getElementById("supportTypeField").hidden = state.ui.tool !== "support";
     draw();
   });
 });
@@ -307,6 +308,14 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("keydown", e => {
   if (e.key === "Escape" && settingsDropdown.open) settingsDropdown.open = false;
+});
+
+const fileMenu = document.getElementById("fileMenu");
+document.addEventListener("click", e => {
+  if (!fileMenu.contains(e.target) || e.target.closest("button")) fileMenu.open = false;
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") fileMenu.open = false;
 });
 
 const cutModal = document.getElementById("cutLayoutModal");
@@ -544,4 +553,3 @@ function validateAndCloneTestData(raw, check, num) {
     tension: { widths: tWidths, trials: tensTrials }
   };
 }
-

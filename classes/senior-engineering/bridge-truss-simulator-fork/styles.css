@@ -157,6 +157,9 @@
       height: 100%;
       cursor: crosshair;
     }
+    #trussCanvas {
+      touch-action: none;
+    }
     .canvas-hud {
       position: absolute;
       left: 12px;

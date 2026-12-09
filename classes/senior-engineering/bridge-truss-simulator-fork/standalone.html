@@ -164,6 +164,9 @@
       height: 100%;
       cursor: crosshair;
     }
+    #trussCanvas {
+      touch-action: none;
+    }
     .canvas-hud {
       position: absolute;
       left: 12px;
@@ -4389,7 +4392,7 @@ function resizeCanvas() {
   draw();
 }
 
-canvas.addEventListener("mousedown", e => {
+function handleCanvasMouseDown(e) {
   const rect = canvas.getBoundingClientRect();
   const sx = e.clientX - rect.left;
   const sy = e.clientY - rect.top;
@@ -4486,9 +4489,10 @@ canvas.addEventListener("mousedown", e => {
     syncUI();
   }
   draw();
-});
+}
+canvas.addEventListener("mousedown", handleCanvasMouseDown);
 
-canvas.addEventListener("mousemove", e => {
+function handleCanvasMouseMove(e) {
   const rect = canvas.getBoundingClientRect();
   const sx = e.clientX - rect.left;
   const sy = e.clientY - rect.top;
@@ -4516,12 +4520,99 @@ canvas.addEventListener("mousemove", e => {
     return;
   }
   draw();
-});
+}
+canvas.addEventListener("mousemove", handleCanvasMouseMove);
 
-window.addEventListener("mouseup", () => {
+function handleCanvasMouseUp() {
   state.ui.isPanning = false;
   state.ui.draggingNodeId = null;
-});
+}
+window.addEventListener("mouseup", handleCanvasMouseUp);
+
+let touchGesture = null;
+function canvasPointFromTouch(touch) {
+  const rect = canvas.getBoundingClientRect();
+  return { x: touch.clientX - rect.left, y: touch.clientY - rect.top };
+}
+function mousePointEvent(point) {
+  return { clientX: point.x + canvas.getBoundingClientRect().left, clientY: point.y + canvas.getBoundingClientRect().top, button: 0, altKey: false };
+}
+function startTouchPinch(touches) {
+  const points = Array.from(touches).slice(0, 2).map(canvasPointFromTouch);
+  const active = Array.from(touches).slice(0, 2);
+  const center = { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 };
+  touchGesture = {
+    type: "pinch",
+    identifiers: active.map(touch => touch.identifier),
+    startDistance: Math.max(1, Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y)),
+    startZoom: state.ui.zoom,
+    anchorWorld: screenToWorld(center.x, center.y)
+  };
+  handleCanvasMouseUp();
+  state.ui.dragStartScreen = null;
+}
+function moveTouchPinch(touches) {
+  const active = Array.from(touches).filter(touch => touchGesture.identifiers.includes(touch.identifier));
+  if (active.length < 2) return;
+  const points = active.map(canvasPointFromTouch);
+  const center = { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 };
+  const distance = Math.max(1, Math.hypot(points[1].x - points[0].x, points[1].y - points[0].y));
+  state.ui.zoom = Math.max(0.25, Math.min(5, touchGesture.startZoom * distance / touchGesture.startDistance));
+  const ppi = pixelsPerInch();
+  state.ui.originX = touchGesture.anchorWorld.x - center.x / ppi;
+  state.ui.originY = touchGesture.anchorWorld.y + center.y / ppi;
+  draw();
+}
+canvas.addEventListener("touchstart", e => {
+  e.preventDefault();
+  if (e.touches.length >= 2) {
+    startTouchPinch(e.touches);
+    return;
+  }
+  if (!touchGesture && e.touches.length === 1) {
+    const touch = e.changedTouches[0] || e.touches[0];
+    const point = canvasPointFromTouch(touch);
+    touchGesture = { type: "pending", identifier: touch.identifier, startPoint: point, moved: false };
+  }
+}, { passive: false });
+canvas.addEventListener("touchmove", e => {
+  e.preventDefault();
+  if (e.touches.length >= 2) {
+    if (touchGesture?.type !== "pinch") startTouchPinch(e.touches);
+    moveTouchPinch(e.touches);
+    return;
+  }
+  if (!touchGesture || touchGesture.type === "pinch") return;
+  const touch = Array.from(e.touches).find(item => item.identifier === touchGesture.identifier);
+  if (!touch) return;
+  const point = canvasPointFromTouch(touch);
+  if (touchGesture.type === "pending" && Math.hypot(point.x - touchGesture.startPoint.x, point.y - touchGesture.startPoint.y) >= 4) {
+    touchGesture.type = "single";
+    touchGesture.moved = true;
+    handleCanvasMouseDown(mousePointEvent(touchGesture.startPoint));
+  }
+  if (touchGesture.type === "single") handleCanvasMouseMove(mousePointEvent(point));
+}, { passive: false });
+canvas.addEventListener("touchend", e => {
+  e.preventDefault();
+  if (!touchGesture) return;
+  if (touchGesture.type === "pinch") {
+    if (e.touches.length === 0) touchGesture = null;
+    return;
+  }
+  const ended = Array.from(e.changedTouches).find(touch => touch.identifier === touchGesture.identifier);
+  if (!ended) return;
+  const point = canvasPointFromTouch(ended);
+  if (touchGesture.type === "pending") handleCanvasMouseDown(mousePointEvent(point));
+  else if (state.ui.tool === "member" && touchGesture.moved) handleCanvasMouseDown(mousePointEvent(point));
+  handleCanvasMouseUp();
+  touchGesture = null;
+}, { passive: false });
+canvas.addEventListener("touchcancel", e => {
+  e.preventDefault();
+  handleCanvasMouseUp();
+  touchGesture = null;
+}, { passive: false });
 canvas.addEventListener("contextmenu", e => e.preventDefault());
 canvas.addEventListener("wheel", e => {
   e.preventDefault();

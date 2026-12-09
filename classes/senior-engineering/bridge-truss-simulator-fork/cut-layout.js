@@ -56,12 +56,20 @@ function buildAllCutParts() {
 function packPartsOnBoards(parts, boardCount, spacing) {
   const SHEET_W = Math.max(1, Number(state.settings.sheetWidth) || DEFAULT_SHEET_WIDTH_IN);
   const SHEET_H = Math.max(1, Number(state.settings.sheetHeight) || DEFAULT_SHEET_HEIGHT_IN);
+  const kerfOffset = Math.min(DISTANCE_SETTING_SPECS.kerfOffset.max, Math.max(0, Number(state.settings.kerfOffset) || 0));
   const EPS = 1e-6;
-  const fits = p =>
-    (p.length <= SHEET_W + EPS && p.width <= SHEET_H + EPS) ||
-    (p.width <= SHEET_W + EPS && p.length <= SHEET_H + EPS);
-  const oversized = parts.filter(p => !fits(p));
-  const usable = parts.filter(fits);
+  const packParts = parts.map(part => {
+    const rotations = part.kind === "spacer" ? [false] : [false, true];
+    const packOrientations = rotations.map(rotated => ({
+      rotated,
+      ...packingGeometry(part, rotated, kerfOffset)
+    }));
+    return { ...part, kerfOffset, packOrientations };
+  });
+  const fits = p => p.packOrientations.some(({ w, h }) =>
+    (w <= SHEET_W + EPS && h <= SHEET_H + EPS));
+  const oversized = packParts.filter(p => !fits(p));
+  const usable = packParts.filter(fits);
   const orders = [
     (a, b) => b.length - a.length || b.width - a.width,
     (a, b) => b.length * b.width - a.length * a.width,
@@ -106,6 +114,11 @@ function localOccupancyBoxes(part, rotated) {
   return boxes.map(b => ({ x: W - (b.y + b.h), y: b.x, w: b.h, h: b.w }));
 }
 function placedOccupancyBoxes(item) {
+  if (item.packBoxes) {
+    return item.packBoxes.map(b => ({
+      x: item.packX + b.x, y: item.packY + b.y, w: b.w, h: b.h
+    }));
+  }
   return localOccupancyBoxes(item, item.rotated).map(b => ({
     x: item.x + b.x, y: item.y + b.y, w: b.w, h: b.h
   }));
@@ -150,16 +163,13 @@ function packOnce(parts, boardCount, spacing, SHEET_W, SHEET_H) {
 
   for (const p of parts) {
     let best = null;
-    const rotations = p.kind === "spacer" ? [false] : [false, true];
-    const shapes = rotations.map(rotated => ({
-      rotated,
-      w: rotated ? p.width : p.length,
-      h: rotated ? p.length : p.width,
-      local: localOccupancyBoxes(p, rotated)
+    const shapes = p.packOrientations.map(orientation => ({
+      ...orientation,
+      local: orientation.boxes
     }));
     for (const s of states) {
       const { occupied, xs, ys } = s;
-      for (const { rotated, w, h, local } of shapes) {
+      for (const { rotated, w, h, minX, minY, local } of shapes) {
         for (const x of xs) for (const y of ys) {
           if (x + w > SHEET_W + EPS || y + h > SHEET_H + EPS) continue;
           const clash = local.some(l => {
@@ -168,13 +178,23 @@ function packOnce(parts, boardCount, spacing, SHEET_W, SHEET_H) {
           });
           if (clash) continue;
           const score = [Math.max(y + h, s.bottom), Math.max(x + w, s.right), y, x];
-          if (!best || isLower(score, best.score)) best = { state: s, x, y, w, h, rotated, score };
+          if (!best || isLower(score, best.score)) best = { state: s, x, y, w, h, minX, minY, rotated, local, score };
         }
       }
       if (best) break;
     }
     if (!best) { unplaced.push(p); continue; }
-    const item = { ...p, x: best.x, y: best.y, w: best.w, h: best.h, rotated: best.rotated };
+    const item = {
+      ...p,
+      x: best.x - best.minX,
+      y: best.y - best.minY,
+      w: best.rotated ? p.width : p.length,
+      h: best.rotated ? p.length : p.width,
+      packX: best.x,
+      packY: best.y,
+      packBoxes: best.local,
+      rotated: best.rotated
+    };
     best.state.board.placed.push(item);
     addToState(best.state, item);
   }
@@ -361,6 +381,130 @@ function circlePolygonPoints(cx, cy, r, n = 32) {
   }
   return pts;
 }
+function polygonBounds(points) {
+  return points.reduce((bounds, [x, y]) => ({
+    minX: Math.min(bounds.minX, x),
+    minY: Math.min(bounds.minY, y),
+    maxX: Math.max(bounds.maxX, x),
+    maxY: Math.max(bounds.maxY, y)
+  }), { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity });
+}
+function offsetPolygon(points, distance) {
+  if (Math.abs(distance) < 1e-12 || points.length < 3) return points;
+  const area = points.reduce((sum, p, i) => {
+    const next = points[(i + 1) % points.length];
+    return sum + p[0] * next[1] - next[0] * p[1];
+  }, 0) / 2;
+  if (Math.abs(area) < 1e-10) return points;
+  const direction = area > 0 ? 1 : -1;
+  const result = [];
+  for (let i = 0; i < points.length; i++) {
+    const prev = points[(i + points.length - 1) % points.length];
+    const curr = points[i];
+    const next = points[(i + 1) % points.length];
+    const pEdge = [curr[0] - prev[0], curr[1] - prev[1]];
+    const nEdge = [next[0] - curr[0], next[1] - curr[1]];
+    const pLength = Math.hypot(...pEdge), nLength = Math.hypot(...nEdge);
+    if (pLength < 1e-10 || nLength < 1e-10) continue;
+    const pNormal = [direction * pEdge[1] / pLength, -direction * pEdge[0] / pLength];
+    const nNormal = [direction * nEdge[1] / nLength, -direction * nEdge[0] / nLength];
+    const p = [curr[0] + pNormal[0] * distance, curr[1] + pNormal[1] * distance];
+    const q = [curr[0] + nNormal[0] * distance, curr[1] + nNormal[1] * distance];
+    const denominator = cross2(pEdge[0], pEdge[1], nEdge[0], nEdge[1]);
+    if (Math.abs(denominator) < 1e-10) {
+      result.push([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]);
+      continue;
+    }
+    const t = cross2(q[0] - p[0], q[1] - p[1], nEdge[0], nEdge[1]) / denominator;
+    result.push([p[0] + t * pEdge[0], p[1] + t * pEdge[1]]);
+  }
+  return result.length >= 3 ? result : points;
+}
+function partOutlinePoints(part, rotated) {
+  const item = {
+    ...part,
+    x: 0,
+    y: 0,
+    w: rotated ? part.width : part.length,
+    h: rotated ? part.length : part.width,
+    rotated
+  };
+  if (part.kind === "member" || (part.kind === "test" && part.profile)) return memberPolygonPoints(item);
+  if (part.kind === "cross") return crossPolygonPoints(item);
+  if (part.kind === "pin") return pinPolygonPoints(item);
+  if (part.kind === "spacer") return circlePolygonPoints(item.w / 2, item.h / 2, SPACER_OUTER_R);
+  if (part.kind === "test") return testRoundedRectPoints(item);
+  return [[0, 0], [item.w, 0], [item.w, item.h], [0, item.h]];
+}
+function packingGeometry(part, rotated, kerfOffset) {
+  const frameW = rotated ? part.width : part.length;
+  const frameH = rotated ? part.length : part.width;
+  const outline = offsetPolygon(partOutlinePoints(part, rotated), kerfOffset);
+  const shapeBounds = polygonBounds(outline);
+  const minX = Math.min(-kerfOffset, shapeBounds.minX);
+  const minY = Math.min(-kerfOffset, shapeBounds.minY);
+  const maxX = Math.max(frameW + kerfOffset, shapeBounds.maxX);
+  const maxY = Math.max(frameH + kerfOffset, shapeBounds.maxY);
+  const leftPad = -minX, topPad = -minY;
+  const rightPad = maxX - frameW, bottomPad = maxY - frameH;
+  const boxes = localOccupancyBoxes(part, rotated).map(box => ({
+    x: box.x,
+    y: box.y,
+    w: box.w + leftPad + rightPad,
+    h: box.h + topPad + bottomPad
+  }));
+  return { minX, minY, w: maxX - minX, h: maxY - minY, boxes };
+}
+function polygonPath(points) {
+  if (points.length < 3) return "";
+  return `M ${points.map(([x, y]) => `${x.toFixed(5)} ${y.toFixed(5)}`).join(" L ")} Z`;
+}
+function itemOutlinePoints(item) {
+  if (item.kind === "test" && !item.profile) return testRoundedRectPoints(item);
+  if (item.kind === "cross") return crossPolygonPoints(item);
+  if (item.kind === "pin") return pinPolygonPoints(item);
+  if (item.kind === "spacer") return circlePolygonPoints(item.x + item.w / 2, item.y + item.h / 2, SPACER_OUTER_R);
+  return memberPolygonPoints(item);
+}
+function itemOutlinePath(item, distance = 0) {
+  if (distance > 0) return polygonPath(offsetPolygon(itemOutlinePoints(item), distance));
+  if (item.kind === "member" && !item.profile) return buildCapsulePath(item.x, item.y, item.w, item.h);
+  if (item.kind === "cross") return buildCrossSupportPath(item.x, item.y, item.w, item.h, item.tenonEachSide);
+  if (item.kind === "pin") return buildTaperPinPath(item.x, item.y, item.w, item.h, item.rotated);
+  return polygonPath(itemOutlinePoints(item));
+}
+function outerCutMarkup(item, kerfOffset, isForExport, sharedLineMode, fill, strokeW) {
+  const nominalPath = itemOutlinePath(item);
+  const cutPath = itemOutlinePath(item, kerfOffset);
+  if (sharedLineMode) {
+    return isForExport ? "" : `<path d="${nominalPath}" fill="${fill}" stroke="none" />`;
+  }
+  if (isForExport) return `<path d="${cutPath}" fill="none" stroke="#ff0000" stroke-width="${strokeW}" />`;
+  if (kerfOffset > 0) {
+    return `<path d="${nominalPath}" fill="${fill}" stroke="none" /><path d="${cutPath}" fill="none" stroke="#ff0000" stroke-width="${strokeW}" />`;
+  }
+  return `<path d="${nominalPath}" fill="${fill}" stroke="#ff0000" stroke-width="${strokeW}" />`;
+}
+function circularCutMarkup(cx, cy, radius, kerfOffset, isForExport, fill) {
+  const cutRadius = radius - kerfOffset;
+  const nominalFill = isForExport ? "" : `<circle cx="${cx.toFixed(5)}" cy="${cy.toFixed(5)}" r="${radius.toFixed(5)}" fill="${fill}" stroke="none" />`;
+  if (cutRadius <= 0) return nominalFill;
+  return `${nominalFill}<circle cx="${cx.toFixed(5)}" cy="${cy.toFixed(5)}" r="${cutRadius.toFixed(5)}" fill="none" stroke="#ff0000" stroke-width="${isForExport ? "0.008" : "0.025"}" />`;
+}
+function circularOuterMarkup(cx, cy, radius, kerfOffset, isForExport, sharedLineMode, fill, strokeW) {
+  const nominalFill = isForExport ? "" : `<circle cx="${cx.toFixed(5)}" cy="${cy.toFixed(5)}" r="${radius.toFixed(5)}" fill="${fill}" stroke="none" />`;
+  if (sharedLineMode) return nominalFill;
+  const cutRadius = radius + kerfOffset;
+  if (isForExport) return `<circle cx="${cx.toFixed(5)}" cy="${cy.toFixed(5)}" r="${cutRadius.toFixed(5)}" fill="none" stroke="#ff0000" stroke-width="${strokeW}" />`;
+  if (kerfOffset > 0) return `${nominalFill}<circle cx="${cx.toFixed(5)}" cy="${cy.toFixed(5)}" r="${cutRadius.toFixed(5)}" fill="none" stroke="#ff0000" stroke-width="${strokeW}" />`;
+  return `<circle cx="${cx.toFixed(5)}" cy="${cy.toFixed(5)}" r="${radius.toFixed(5)}" fill="${fill}" stroke="#ff0000" stroke-width="${strokeW}" />`;
+}
+function roundedRectCutMarkup(x, y, w, h, radius, kerfOffset, isForExport, fill) {
+  const insetW = w - 2 * kerfOffset, insetH = h - 2 * kerfOffset;
+  const nominalFill = isForExport ? "" : `<rect x="${x.toFixed(5)}" y="${y.toFixed(5)}" width="${w.toFixed(5)}" height="${h.toFixed(5)}" rx="${radius.toFixed(5)}" fill="${fill}" stroke="none" />`;
+  if (insetW <= 0 || insetH <= 0) return nominalFill;
+  return `${nominalFill}<rect x="${(x + kerfOffset).toFixed(5)}" y="${(y + kerfOffset).toFixed(5)}" width="${insetW.toFixed(5)}" height="${insetH.toFixed(5)}" rx="${Math.max(0, radius - kerfOffset).toFixed(5)}" fill="none" stroke="#ff0000" stroke-width="${isForExport ? "0.008" : "0.025"}" />`;
+}
 function testRoundedRectPoints(item) {
   const r = Math.min(.12, item.h / 4), n = 6, pts = [];
   const corners = [
@@ -380,13 +524,7 @@ function testRoundedRectPoints(item) {
 function unionMemberBoundarySVG(board, strokeW) {
   const polygons = board.placed
     .filter(item => ["member", "test", "cross", "pin", "spacer"].includes(item.kind))
-    .map(item => {
-      if (item.kind === "test" && !item.profile) return testRoundedRectPoints(item);
-      if (item.kind === "cross") return crossPolygonPoints(item);
-      if (item.kind === "pin") return pinPolygonPoints(item);
-      if (item.kind === "spacer") return circlePolygonPoints(item.x + item.w / 2, item.y + item.h / 2, SPACER_OUTER_R);
-      return memberPolygonPoints(item);
-    });
+    .map(item => offsetPolygon(itemOutlinePoints(item), item.kerfOffset || 0));
   if (!polygons.length) return "";
   const edges = [];
   polygons.forEach((poly, polygonIndex) => {
@@ -435,6 +573,7 @@ function singleLineTextSvg(text, x, y, height, rotated = false) {
 }
 
 function testLabelSvg(item,cx,cy){
+  if(item.testType==='kerf') return '';
   const place=along=>item.rotated?[cx,item.y+along]:[item.x+along,cy];
   const per=text=>(Math.min(24,text.length)-1)*1.1+1;
   const draw=(text,along,avail,cap)=>{const h=Math.max(.05,Math.min(cap,avail/per(text)));const [tx,ty]=place(along);return singleLineTextSvg(text,tx,ty,h,item.rotated);};
@@ -457,37 +596,30 @@ function buildBoardSVGString(board, isForExport = false) {
   const sheetW = Math.max(1, Number(state.settings.sheetWidth) || DEFAULT_SHEET_WIDTH_IN);
   const sheetH = Math.max(1, Number(state.settings.sheetHeight) || DEFAULT_SHEET_HEIGHT_IN);
   const strokeW = isForExport ? "0.008" : "0.025";
-  const borderW = isForExport ? "0.01" : "0.04";
-  const sharedLineExport = isForExport && state.settings.layoutMode === "shared-line";
+  const borderW = "0.04";
+  const sheetBorder = isForExport ? "" : `<rect x="0" y="0" width="${sheetW}" height="${sheetH}" fill="#ffffff" stroke="#000000" stroke-width="${borderW}" />`;
+  const sharedLineMode = state.settings.layoutMode === "shared-line";
   const shapes = board.placed.map(item => {
+    const kerfOffset = item.kerfOffset || 0;
     const cx = item.x + item.w / 2;
     const cy = item.y + item.h / 2;
     if (item.kind === "test") {
-      const fill=isForExport?'none':'#ede9fe';
-      const testOutlinePoints=memberOutlinePoints(item);
-      const outline=testOutlinePoints
-        ? `<path d="M ${testOutlinePoints.map(([px,py])=>`${px.toFixed(4)} ${py.toFixed(4)}`).join(' L ')} Z" fill="${fill}" stroke="#ff0000" stroke-width="${strokeW}" />`
-        : `<rect x="${item.x.toFixed(4)}" y="${item.y.toFixed(4)}" width="${item.w.toFixed(4)}" height="${item.h.toFixed(4)}" rx="${Math.min(.12,item.h/4).toFixed(4)}" fill="${fill}" stroke="#ff0000" stroke-width="${strokeW}"/>`;
-      let holes='';
-      if(item.testType==='hole'){
-        const hx=item.rotated?cx:item.x+item.holeOffset, hy=item.rotated?item.y+item.holeOffset:cy;
-        holes=`<circle cx="${hx.toFixed(4)}" cy="${hy.toFixed(4)}" r="${MEMBER_HOLE_RADIUS_IN}" fill="${isForExport?'none':'#fff'}" stroke="#ff0000" stroke-width="${strokeW}"/>`;
+      const fill = "#ede9fe";
+      const outline = outerCutMarkup(item, kerfOffset, isForExport, sharedLineMode, fill, strokeW);
+      let holes = "";
+      if (item.testType === "hole") {
+        const hx = item.rotated ? cx : item.x + item.holeOffset;
+        const hy = item.rotated ? item.y + item.holeOffset : cy;
+        holes = circularCutMarkup(hx, hy, MEMBER_HOLE_RADIUS_IN, kerfOffset, isForExport, "#fff");
       }
-      return `${sharedLineExport?'':outline}${holes}${testLabelSvg(item,cx,cy)}`;
+      return `${outline}${holes}${testLabelSvg(item, cx, cy)}`;
     }
     if (item.kind === "spacer") {
-      return `
-        ${sharedLineExport ? "" : `<circle cx="${cx.toFixed(4)}" cy="${cy.toFixed(4)}" r="${SPACER_OUTER_R.toFixed(4)}"
-                fill="${isForExport ? "none" : "#f1f5f9"}" stroke="#ff0000" stroke-width="${strokeW}" />`}
-        <circle cx="${cx.toFixed(4)}" cy="${cy.toFixed(4)}" r="${MEMBER_HOLE_RADIUS_IN.toFixed(4)}"
-                fill="${isForExport ? "none" : "#ffffff"}" stroke="#ff0000" stroke-width="${strokeW}" />
-      `;
+      return `${circularOuterMarkup(cx, cy, SPACER_OUTER_R, kerfOffset, isForExport, sharedLineMode, "#f1f5f9", strokeW)}
+        ${circularCutMarkup(cx, cy, MEMBER_HOLE_RADIUS_IN, kerfOffset, isForExport, "#ffffff")}`;
     }
     if (item.kind === "pin") {
-      return `
-        ${sharedLineExport ? "" : `<path d="${buildTaperPinPath(item.x, item.y, item.w, item.h, item.rotated)}"
-              fill="${isForExport ? "none" : "#fef3c7"}" stroke="#ff0000" stroke-width="${strokeW}" />`}
-      `;
+      return outerCutMarkup(item, kerfOffset, isForExport, sharedLineMode, "#fef3c7", strokeW);
     }
     if (item.kind === "cross") {
       let h1, h2;
@@ -498,59 +630,38 @@ function buildBoardSVGString(board, isForExport = false) {
         h1 = { x: cx, y: item.y + CROSS_PIN_INSET };
         h2 = { x: cx, y: item.y + item.h - CROSS_PIN_INSET };
       }
-      return `
-        ${sharedLineExport ? "" : `<path d="${buildCrossSupportPath(item.x, item.y, item.w, item.h, item.tenonEachSide)}"
-              fill="${isForExport ? "none" : "#dcfce7"}" stroke="#ff0000" stroke-width="${strokeW}" />`}
-        ${!item.rotated ? `
-          <rect x="${(h1.x - CROSS_PIN_SLOT_LENGTH / 2).toFixed(4)}" y="${(h1.y - CROSS_PIN_SLOT_WIDTH / 2).toFixed(4)}"
-                width="${CROSS_PIN_SLOT_LENGTH.toFixed(4)}" height="${CROSS_PIN_SLOT_WIDTH.toFixed(4)}" rx="${CROSS_PIN_SLOT_R.toFixed(4)}"
-                fill="${isForExport ? "none" : "#ffffff"}" stroke="#ff0000" stroke-width="${strokeW}" />
-          <rect x="${(h2.x - CROSS_PIN_SLOT_LENGTH / 2).toFixed(4)}" y="${(h2.y - CROSS_PIN_SLOT_WIDTH / 2).toFixed(4)}"
-                width="${CROSS_PIN_SLOT_LENGTH.toFixed(4)}" height="${CROSS_PIN_SLOT_WIDTH.toFixed(4)}" rx="${CROSS_PIN_SLOT_R.toFixed(4)}"
-                fill="${isForExport ? "none" : "#ffffff"}" stroke="#ff0000" stroke-width="${strokeW}" />
-        ` : `
-          <rect x="${(h1.x - CROSS_PIN_SLOT_WIDTH / 2).toFixed(4)}" y="${(h1.y - CROSS_PIN_SLOT_LENGTH / 2).toFixed(4)}"
-                width="${CROSS_PIN_SLOT_WIDTH.toFixed(4)}" height="${CROSS_PIN_SLOT_LENGTH.toFixed(4)}" rx="${CROSS_PIN_SLOT_R.toFixed(4)}"
-                fill="${isForExport ? "none" : "#ffffff"}" stroke="#ff0000" stroke-width="${strokeW}" />
-          <rect x="${(h2.x - CROSS_PIN_SLOT_WIDTH / 2).toFixed(4)}" y="${(h2.y - CROSS_PIN_SLOT_LENGTH / 2).toFixed(4)}"
-                width="${CROSS_PIN_SLOT_WIDTH.toFixed(4)}" height="${CROSS_PIN_SLOT_LENGTH.toFixed(4)}" rx="${CROSS_PIN_SLOT_R.toFixed(4)}"
-                fill="${isForExport ? "none" : "#ffffff"}" stroke="#ff0000" stroke-width="${strokeW}" />
-        `}
-        ${singleLineTextSvg(item.label, cx, cy, 0.09, item.rotated)}
-      `;
+      const slots = !item.rotated
+        ? [h1, h2].map(h => roundedRectCutMarkup(
+          h.x - CROSS_PIN_SLOT_LENGTH / 2, h.y - CROSS_PIN_SLOT_WIDTH / 2,
+          CROSS_PIN_SLOT_LENGTH, CROSS_PIN_SLOT_WIDTH, CROSS_PIN_SLOT_R,
+          kerfOffset, isForExport, "#ffffff"
+        )).join("")
+        : [h1, h2].map(h => roundedRectCutMarkup(
+          h.x - CROSS_PIN_SLOT_WIDTH / 2, h.y - CROSS_PIN_SLOT_LENGTH / 2,
+          CROSS_PIN_SLOT_WIDTH, CROSS_PIN_SLOT_LENGTH, CROSS_PIN_SLOT_R,
+          kerfOffset, isForExport, "#ffffff"
+        )).join("");
+      return `${outerCutMarkup(item, kerfOffset, isForExport, sharedLineMode, "#dcfce7", strokeW)}
+        ${slots}${singleLineTextSvg(item.label, cx, cy, 0.09, item.rotated)}`;
     }
     const ext = item.endExtension;
-    let hole1, hole2;
-    if (!item.rotated) {
-      hole1 = { x: item.x + ext, y: cy };
-      hole2 = { x: item.x + item.w - ext, y: cy };
-    } else {
-      hole1 = { x: cx, y: item.y + ext };
-      hole2 = { x: cx, y: item.y + item.h - ext };
-    }
+    const hole1 = !item.rotated
+      ? { x: item.x + ext, y: cy }
+      : { x: cx, y: item.y + ext };
+    const hole2 = !item.rotated
+      ? { x: item.x + item.w - ext, y: cy }
+      : { x: cx, y: item.y + item.h - ext };
     const fontSize = Math.min(0.20, Math.max(0.09, Math.min(item.w, item.h, item.bodyWidth) * 0.45));
-    let outlineD = buildCapsulePath(item.x, item.y, item.w, item.h);
-    if (item.profile) {
-      outlineD = "M " + memberOutline(item.profile).map(([u, v]) => {
-        const along = u + ext;
-        const x = item.rotated ? cx - v : item.x + along;
-        const y = item.rotated ? item.y + along : cy + v;
-        return `${x.toFixed(4)} ${y.toFixed(4)}`;
-      }).join(" L ") + " Z";
-    }
-    return `
-      ${sharedLineExport ? "" : `<path d="${outlineD}" fill="${isForExport ? "none" : "#e0f2fe"}" stroke="#ff0000" stroke-width="${strokeW}" />`}
-      <circle cx="${hole1.x.toFixed(4)}" cy="${hole1.y.toFixed(4)}" r="${MEMBER_HOLE_RADIUS_IN.toFixed(4)}"
-              fill="${isForExport ? "none" : "#ffffff"}" stroke="#ff0000" stroke-width="${strokeW}" />
-      <circle cx="${hole2.x.toFixed(4)}" cy="${hole2.y.toFixed(4)}" r="${MEMBER_HOLE_RADIUS_IN.toFixed(4)}"
-              fill="${isForExport ? "none" : "#ffffff"}" stroke="#ff0000" stroke-width="${strokeW}" />
-      ${singleLineTextSvg(item.label, cx, cy, Math.max(.07, fontSize * .75), item.rotated)}
-    `;
+    const outline = outerCutMarkup(item, kerfOffset, isForExport, sharedLineMode, "#e0f2fe", strokeW);
+    return `${outline}
+      ${circularCutMarkup(hole1.x, hole1.y, MEMBER_HOLE_RADIUS_IN, kerfOffset, isForExport, "#ffffff")}
+      ${circularCutMarkup(hole2.x, hole2.y, MEMBER_HOLE_RADIUS_IN, kerfOffset, isForExport, "#ffffff")}
+      ${singleLineTextSvg(item.label, cx, cy, Math.max(.07, fontSize * .75), item.rotated)}`;
   }).join("");
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${sheetW}in" height="${sheetH}in" viewBox="0 0 ${sheetW} ${sheetH}" class="board-preview-svg">
-    <rect x="0" y="0" width="${sheetW}" height="${sheetH}" fill="${isForExport ? "none" : "#ffffff"}" stroke="#000000" stroke-width="${borderW}" />
+    ${sheetBorder}
     ${shapes}
-    ${sharedLineExport ? unionMemberBoundarySVG(board, strokeW) : ""}
+    ${sharedLineMode ? unionMemberBoundarySVG(board, strokeW) : ""}
   </svg>`;
 }
 
@@ -575,12 +686,13 @@ const LayoutCache = (() => {
   function invalidate() { modelRevision += 1; cachedKey = ""; cachedParts = null; cachedPacking = null; }
   function key() {
     const spacing = state.settings.layoutMode === "shared-line" ? 0 : state.settings.partSpacing;
-    return [modelRevision, state.settings.boardCount, state.settings.sheetWidth, state.settings.sheetHeight, spacing, state.settings.layoutMode].join("|");
+    return [modelRevision, state.settings.boardCount, state.settings.sheetWidth, state.settings.sheetHeight, spacing, state.settings.layoutMode, state.settings.kerfOffset].join("|");
   }
   function get() {
-    const nextKey = key();
+    const cut = buildAllCutParts();
+    const nextKey = JSON.stringify([key(), cut.isTestLayout, cut.parts]);
     if (nextKey !== cachedKey) {
-      cachedParts = buildAllCutParts();
+      cachedParts = cut;
       cachedPacking = cachedParts.parts.length
         ? packPartsOnBoards(cachedParts.parts, state.settings.boardCount, state.settings.layoutMode === "shared-line" ? 0 : state.settings.partSpacing)
         : { boards: [], unplaced: [], oversized: [] };
@@ -676,14 +788,18 @@ document.querySelectorAll(".inspector .section-title").forEach(title => {
 function renderCutLayoutModal() {
   schedulePreview();
   document.getElementById("boardCountLabel").textContent = state.settings.boardCount;
-  document.getElementById("cutLayoutSubtitle").textContent = `${formatDistanceWithUnit(state.settings.sheetWidth)} × ${formatDistanceWithUnit(state.settings.sheetHeight)} sheets · Members, Cross-Supports, ${formatDistanceWithUnit(SPACER_OUTER_DIAM)} Spacers & Tapered Pins`;
+  const kerfSubtitle = state.settings.kerfOffset > 0
+    ? ` · ${formatDistanceWithUnit(state.settings.kerfOffset)} kerf offset per side`
+    : "";
+  document.getElementById("cutLayoutSubtitle").textContent = `${formatDistanceWithUnit(state.settings.sheetWidth)} × ${formatDistanceWithUnit(state.settings.sheetHeight)} sheets · Members, Cross-Supports, ${formatDistanceWithUnit(SPACER_OUTER_DIAM)} Spacers & Tapered Pins${kerfSubtitle}`;
   document.getElementById("layoutModeInput").value = state.settings.layoutMode;
   setDistanceInput(document.getElementById("partSpacingInput"), state.settings.layoutMode === "shared-line" ? 0 : state.settings.partSpacing, DISTANCE_SETTING_SPECS.partSpacing);
   document.getElementById("partSpacingInput").disabled = state.settings.layoutMode === "shared-line";
   setDistanceInput(document.getElementById("sheetWidthInput"), state.settings.sheetWidth, DISTANCE_SETTING_SPECS.sheetWidth);
   setDistanceInput(document.getElementById("sheetHeightInput"), state.settings.sheetHeight, DISTANCE_SETTING_SPECS.sheetHeight);
+  setDistanceInput(document.getElementById("kerfOffsetInput"), state.settings.kerfOffset, DISTANCE_SETTING_SPECS.kerfOffset);
   const container = document.getElementById("boardsContainer");
-  const { parts, jointCount, spacerCount, pinCount, boards, unplaced, oversized } = LayoutCache.get();
+  const { parts, jointCount, spacerCount, pinCount, boards, unplaced, oversized, isTestLayout } = LayoutCache.get();
   if (parts.length === 0) {
     container.innerHTML = `<div class="cut-alert">Add members to your truss first to generate the cut layout.</div>`;
     return;
@@ -697,7 +813,10 @@ function renderCutLayoutModal() {
     alertHtml += `<div class="cut-alert"><strong>${unplaced.length} piece(s)</strong> did not fit on ${state.settings.boardCount} board(s). Click <strong>+ Add Board</strong>, increase the sheet size, or adjust the layout.</div>`;
   }
   if (oversized.length === 0 && unplaced.length === 0) {
-    alertHtml = `<div class="cut-alert ok">All <strong>${parts.length} pieces</strong> (${state.members.length * 2} members w/ ${formatDistanceWithUnit(MEMBER_HOLE_DIAM_IN)} holes, ${jointCount} cross-supports w/ ${formatDistanceWithUnit(CROSS_PIN_SLOT_WIDTH)} × ${formatDistanceWithUnit(CROSS_PIN_SLOT_LENGTH)} pin slots, ${spacerCount} ${formatDistanceWithUnit(SPACER_OUTER_DIAM)} spacers, ${pinCount} tapered pins) fit onto <strong>${state.settings.boardCount}</strong> ${formatDistanceWithUnit(state.settings.sheetWidth)} × ${formatDistanceWithUnit(state.settings.sheetHeight)} board(s).</div>`;
+    const pieceSummary = isTestLayout
+      ? `${parts.length} test pieces`
+      : `${parts.length} pieces (${state.members.length * 2} members w/ ${formatDistanceWithUnit(MEMBER_HOLE_DIAM_IN)} holes, ${jointCount} cross-supports w/ ${formatDistanceWithUnit(CROSS_PIN_SLOT_WIDTH)} × ${formatDistanceWithUnit(CROSS_PIN_SLOT_LENGTH)} pin slots, ${spacerCount} ${formatDistanceWithUnit(SPACER_OUTER_DIAM)} spacers, ${pinCount} tapered pins)`;
+    alertHtml = `<div class="cut-alert ok">All <strong>${pieceSummary}</strong> fit onto <strong>${state.settings.boardCount}</strong> ${formatDistanceWithUnit(state.settings.sheetWidth)} × ${formatDistanceWithUnit(state.settings.sheetHeight)} board(s).</div>`;
   }
   const boardsHtml = boards.map(b => `
     <div class="board-card">

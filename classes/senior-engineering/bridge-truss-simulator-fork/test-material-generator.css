@@ -17,6 +17,7 @@
     .tpl-groups{display:flex;flex-direction:column;gap:18px}.tpl-group h3{font-size:14px;margin:0 0 8px;color:var(--accent)}
     .tpl-card-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
     .tpl-card{display:grid;grid-template-rows:auto 104px auto;gap:8px;padding:10px;border:1px solid var(--border);border-radius:9px;background:rgba(15,23,42,.58);cursor:pointer}
+    .tpl-group[data-group="Kerf Calibration"] .tpl-card-grid{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
     .tpl-card:has(.tpl-select:checked){border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset;background:rgba(2,132,199,.12)}
     .tpl-card-top{display:flex;align-items:flex-start;gap:8px}.tpl-card-title{font-size:13px;font-weight:700}.tpl-card-sub{font-size:11px;color:var(--text-muted);margin-top:2px}
     .tpl-preview{display:flex;align-items:center;justify-content:center;background:#fff;border-radius:6px;overflow:hidden}.tpl-preview svg{width:100%;height:100%;display:block}
@@ -24,4 +25,5 @@
     .tpl-summary{position:sticky;top:0;align-self:start;border:1px solid var(--border);border-radius:9px;background:rgba(15,23,42,.72);padding:14px}
     .tpl-summary h3{margin:0 0 10px;font-size:14px}.tpl-queue{display:flex;flex-direction:column;gap:7px;min-height:80px;font-size:12px}.tpl-queue-item{display:flex;justify-content:space-between;gap:8px}.tpl-empty{color:var(--text-muted)}
     .tpl-total{display:flex;justify-content:space-between;margin-top:12px;padding-top:12px;border-top:1px solid var(--border);font-weight:700}.tpl-actions{display:grid;gap:8px;margin-top:14px}.tpl-actions button{width:100%}.tpl-help{font-size:11px;line-height:1.45;color:var(--text-muted);margin-top:10px}
+    .tpl-calibration{margin-top:14px;padding:12px;border:1px solid var(--border);border-radius:8px;background:rgba(15,23,42,.55)}.tpl-calibration h4{margin:0 0 6px;font-size:13px}.tpl-calibration p{margin:0 0 10px;font-size:11px;line-height:1.45;color:var(--text-muted)}.tpl-calibration-fields{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}.tpl-calibration-fields label{display:grid;gap:4px;font-size:11px;color:var(--text-muted)}.tpl-calibration-fields input{width:100%;min-width:0}.tpl-calibration>button{width:100%}.tpl-calibration .tpl-calibration-status{margin:8px 0 0}
     @media(max-width:760px){#tplModal{padding:10px}.tpl-body{grid-template-columns:1fr}.tpl-summary{position:static}.tpl-header{padding:14px}.tpl-body{padding:12px}.tpl-card-grid{grid-template-columns:1fr}}

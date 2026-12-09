@@ -3,21 +3,23 @@
     function formattedTestSpecs(){
       const td=state.testData, specs=[];
       const tensionDimensions=TEST_SPECIMEN_DIMENSIONS.tension;
+      specs.push({group:'Kerf Calibration',id:'kerf10',title:'10 mm × 10 mm calibration square',sub:'Measure the square plug that falls out',kind:'kerf',qty:1});
       td.tension.widths.forEach(w=>specs.push({group:'Tension',id:`t${String(w).replace('.','p')}`,title:`${formatDistanceWithUnit(Number(w))} coupon`,sub:Number(w)>=tensionDimensions.endWidthIn?'Plain strip tension test':'Dogbone tension coupon',kind:'tension',a:Number(w),qty:3,hasData:(td.tension.trials[String(w)]||[]).length>0}));
       td.compression.lengths.forEach(L=>td.compression.widths.forEach(w=>specs.push({group:'Compression',id:`c${String(L).replace('.','p')}x${String(w).replace('.','p')}`,title:`${formatDistanceWithUnit(Number(L))} × ${formatDistanceWithUnit(Number(w))}`,sub:'Compression column',kind:'compression',a:Number(L),b:Number(w),qty:3,hasData:(td.compression.trials[`${L}|${w}`]||[]).length>0})));
       td.hole.offsets.forEach(o=>{const distance=holeToEdgeDistanceFromCenterOffset(Number(o));specs.push({group:'Hole Tear-Out',id:`h${String(distance).replace('.','p')}`,title:`${formatDistanceWithUnit(distance)} hole-to-edge distance`,sub:`${formatDistanceWithUnit(MEMBER_HOLE_DIAM_IN)} hole diameter`,kind:'hole',a:Number(o),qty:3,hasData:(td.hole.trials[String(o)]||[]).length>0})});
       return specs;
     }
     let specs=[];
-    const preview=s=>s.kind==='tension'?generateTensionTestSvg(s.a):s.kind==='compression'?generateCompressionTestSvg(s.a,s.b):generateHoleTearoutSvg(s.a);
+    const preview=s=>s.kind==='kerf'?`<svg viewBox="0 0 200 120"><rect x="65" y="15" width="70" height="70" fill="none" stroke="black" stroke-width="2"/><text x="100" y="108" text-anchor="middle" font-size="10">10 mm × 10 mm</text></svg>`:s.kind==='tension'?generateTensionTestSvg(s.a):s.kind==='compression'?generateCompressionTestSvg(s.a,s.b):generateHoleTearoutSvg(s.a);
     function renderSpecCards(){
       specs=formattedTestSpecs(); groups.innerHTML='';
       [...new Set(specs.map(s=>s.group))].forEach(name=>{
-      const section=document.createElement('section');section.className='tpl-group';section.innerHTML=`<h3>${name}</h3><div class="tpl-card-grid"></div>`;
+      const section=document.createElement('section');section.className='tpl-group';section.dataset.group=name;section.innerHTML=`<h3>${name}</h3><div class="tpl-card-grid"></div>`;
       const grid=section.querySelector('.tpl-card-grid');
       specs.filter(s=>s.group===name).forEach(s=>{
         const card=document.createElement('label');card.className='tpl-card';card.dataset.id=s.id;
-        card.innerHTML=`<div class="tpl-card-top"><input class="tpl-select" type="checkbox"><div><div class="tpl-card-title">${s.title}</div><div class="tpl-card-sub">${s.sub}<br><span style="color:${s.hasData?'#22c55e':'#f59e0b'}">${s.hasData?'Recorded results':'No results entered yet'}</span></div></div></div><div class="tpl-preview">${preview(s)}</div><div class="tpl-qty-row"><span>Quantity</span><input class="tpl-qty" type="number" min="1" max="200" step="1" value="${s.qty}"></div>`;
+        const status=s.hasData===undefined?'':`<br><span style="color:${s.hasData?'#22c55e':'#f59e0b'}">${s.hasData?'Recorded results':'No results entered yet'}</span>`;
+        card.innerHTML=`<div class="tpl-card-top"><input class="tpl-select" type="checkbox"><div><div class="tpl-card-title">${s.title}</div><div class="tpl-card-sub">${s.sub}${status}</div></div></div><div class="tpl-preview">${preview(s)}</div><div class="tpl-qty-row"><span>Quantity</span><input class="tpl-qty" type="number" min="1" max="200" step="1" value="${s.qty}"></div>`;
         grid.appendChild(card);
       });groups.appendChild(section);
       });
@@ -36,9 +38,12 @@
       const list=selected(); if(!list.length){alert('Select at least one specimen.');return}
       const parts=[];
       const shortNum=v=>{let t=String(Number(v));if(t.startsWith('0.'))t=t.slice(2);return t.replace('.','');};
-      const shortCode=s=>s.kind==='compression'?`c${shortNum(s.a)}${shortNum(s.b)}`:s.kind==='tension'?`t${shortNum(s.a)}`:`h${shortNum(s.a)}`;
+      const shortCode=s=>s.kind==='kerf'?'K10':s.kind==='compression'?`c${shortNum(s.a)}${shortNum(s.b)}`:s.kind==='tension'?`t${shortNum(s.a)}`:`h${shortNum(s.a)}`;
       list.forEach(s=>{const label=shortCode(s);for(let i=0;i<s.q;i++){
-        if(s.kind==='compression'){
+        if(s.kind==='kerf'){
+          const side=KERF_CALIBRATION_SIDE_IN;
+          parts.push({kind:'test',testType:'kerf',label,length:side,width:side,endExtension:0,bodyWidth:side,profile:[[0,side/2],[side,side/2]],holeOffset:null});
+        } else if(s.kind==='compression'){
           // Plain rectangular column, exactly as shown in the compression preview.
           const dimensions=TEST_SPECIMEN_DIMENSIONS.compression;
           const length=Number(s.a)||dimensions.defaultLengthsIn[0];
@@ -63,6 +68,24 @@
       // Keep the generator open underneath the layout tool so closing the
       // layout returns to the current specimen selections.
       document.getElementById('openCutLayoutBtn').click();
+    });
+    document.getElementById('tplApplyKerfCalibration').addEventListener('click',()=>{
+      const measuredX=fromDisplayDistance(document.getElementById('tplMeasuredKerfX').value);
+      const measuredY=fromDisplayDistance(document.getElementById('tplMeasuredKerfY').value);
+      const status=document.getElementById('tplKerfCalibrationStatus');
+      if(!Number.isFinite(measuredX)||measuredX<=0||!Number.isFinite(measuredY)||measuredY<=0){
+        status.textContent='Enter positive measured dimensions for both sides.';
+        return;
+      }
+      const measuredAverage=(measuredX+measuredY)/2;
+      const proposed=state.settings.kerfOffset+(KERF_CALIBRATION_SIDE_IN-measuredAverage)/2;
+      const limits=DISTANCE_SETTING_SPECS.kerfOffset;
+      const applied=Math.min(limits.max,Math.max(limits.min,proposed));
+      const input=document.getElementById('kerfOffsetInput');
+      setDistanceInput(input,applied,limits);
+      input.dispatchEvent(new Event('change',{bubbles:true}));
+      const clamped=applied!==proposed;
+      status.textContent=`Measured average: ${formatDistanceWithUnit(measuredAverage)}. ${clamped?'Calculated value was outside the supported range; ':''}Per-side kerf offset ${clamped?'clamped and ':''}set to ${formatDistanceWithUnit(applied)}.`;
     });
     document.getElementById('tplPreview').addEventListener('click',()=>{const svg=buildSheetSvg();if(!svg)return;const win=window.open('','_blank');if(!win){alert('Allow pop-ups to print the specimen sheet.');return}win.document.write(`<title>Test Material Specimens</title><style>body{margin:0}svg{width:100%;height:auto}@media print{@page{margin:.25in}}</style>${svg}<script>onload=()=>print()<\/script>`);win.document.close()});
     renderSpecCards(); update();

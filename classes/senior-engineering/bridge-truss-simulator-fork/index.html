@@ -222,6 +222,10 @@
           Part Spacing (<span data-distance-unit-label>mm</span>):
           <input type="number" id="partSpacingInput" step="0.015625" min="0" max="1" value="0.0625" title="Clear spacing between parts; exported part dimensions are unchanged">
         </label>
+        <label>
+          Kerf Offset (<span data-distance-unit-label>mm</span>):
+          <input type="number" id="kerfOffsetInput" step="any" min="0" max="1" value="0" title="Per-side offset applied to cut contours and packing; zero disables compensation">
+        </label>
         <label title="Choose whether parts keep the selected spacing or share coincident cut lines">
           Layout Mode:
           <select id="layoutModeInput">
@@ -359,6 +363,16 @@
           <h3>Selected specimens</h3>
           <div class="tpl-queue" id="tplQueue" aria-live="polite"><div class="tpl-empty">No specimens selected.</div></div>
           <div class="tpl-total"><span>Total pieces</span><strong id="tplTotal">0</strong></div>
+          <section class="tpl-calibration" aria-labelledby="tplCalibrationTitle">
+            <h4 id="tplCalibrationTitle">Kerf Offset Calibration</h4>
+            <p>Measure the square plug that falls out, not the opening left in the sheet. Enter its X and Y dimensions. The calculator averages them and adjusts the current per-side offset.</p>
+            <div class="tpl-calibration-fields">
+              <label>Measured X (<span data-distance-unit-label>mm</span>)<input id="tplMeasuredKerfX" type="number" min="0" step="any" inputmode="decimal"></label>
+              <label>Measured Y (<span data-distance-unit-label>mm</span>)<input id="tplMeasuredKerfY" type="number" min="0" step="any" inputmode="decimal"></label>
+            </div>
+            <button type="button" id="tplApplyKerfCalibration">Calculate &amp; apply</button>
+            <p class="tpl-calibration-status" id="tplKerfCalibrationStatus" role="status" aria-live="polite"></p>
+          </section>
           <div class="tpl-actions">
             <button type="button" class="primary" id="tplOpenLayout">Open Layout Tool</button>
             <button type="button" id="tplPreview">Print / Save PDF</button>

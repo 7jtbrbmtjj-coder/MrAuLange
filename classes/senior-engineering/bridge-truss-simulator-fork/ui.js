@@ -452,6 +452,11 @@ document.getElementById("partSpacingInput").addEventListener("change", e => {
   setDistanceInput(e.target, state.settings.partSpacing, DISTANCE_SETTING_SPECS.partSpacing);
   renderCutLayoutModal();
 });
+document.getElementById("kerfOffsetInput").addEventListener("change", e => {
+  state.settings.kerfOffset = Math.min(DISTANCE_SETTING_SPECS.kerfOffset.max, Math.max(0, fromDisplayDistance(e.target.value) || 0));
+  setDistanceInput(e.target, state.settings.kerfOffset, DISTANCE_SETTING_SPECS.kerfOffset);
+  renderCutLayoutModal();
+});
 document.getElementById("layoutModeInput").addEventListener("change", e => {
   state.settings.layoutMode = e.target.value === "shared-line" ? "shared-line" : "no-overlap";
   const spacingInput = document.getElementById("partSpacingInput");
@@ -479,6 +484,7 @@ const SETTING_INPUTS = {
   defaultTensileN: "defTensile",
   defaultCompressiveN: "defCompressive",
   partSpacing: "partSpacingInput",
+  kerfOffset: "kerfOffsetInput",
   layoutMode: "layoutModeInput",
   sheetWidth: "sheetWidthInput",
   sheetHeight: "sheetHeightInput"
@@ -488,6 +494,7 @@ const DISTANCE_SETTING_SPECS = {
   gridSize: { min: 0.05, max: 11, step: "any" },
   defaultWidth: { min: 0.125, max: 2, step: 0.125 },
   partSpacing: { min: 0, max: 1, step: 0.015625 },
+  kerfOffset: { min: 0, max: Math.min(MEMBER_HOLE_RADIUS_IN, CROSS_PIN_SLOT_WIDTH / 2) - 1e-6, step: "any" },
   sheetWidth: { min: 1, max: 96, step: 0.25 },
   sheetHeight: { min: 1, max: 96, step: 0.25 }
 };

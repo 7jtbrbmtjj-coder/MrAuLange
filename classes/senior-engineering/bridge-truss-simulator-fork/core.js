@@ -83,6 +83,7 @@ const MDF_THEORY = {
 };
 const NEWTONS_PER_POUND_FORCE = 4.4482216152605;
 const INCHES_TO_MILLIMETERS = 25.4;
+const KERF_CALIBRATION_SIDE_IN = 10 / INCHES_TO_MILLIMETERS;
 const DISTANCE_UNIT_KEY = "trussDistanceUnits";
 let distanceUnit = "metric";
 try {
@@ -260,6 +261,7 @@ const state = {
     sheetWidth: DEFAULT_SHEET_WIDTH_IN,
     sheetHeight: DEFAULT_SHEET_HEIGHT_IN,
     partSpacing: 0.0625,
+    kerfOffset: 0,
     layoutMode: "no-overlap"
   },
   ui: {

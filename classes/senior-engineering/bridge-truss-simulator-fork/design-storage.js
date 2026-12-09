@@ -119,6 +119,7 @@ function loadDesign(text) {
   nextSettings.gridSize = Math.min(11, Math.max(0.05, nextSettings.gridSize));
   nextSettings.boardCount = Math.max(1, Math.round(nextSettings.boardCount));
   nextSettings.partSpacing = Math.min(1, Math.max(0, Number(nextSettings.partSpacing) || 0));
+  nextSettings.kerfOffset = Math.min(DISTANCE_SETTING_SPECS.kerfOffset.max, Math.max(0, Number(nextSettings.kerfOffset) || 0));
   if (!["no-overlap", "shared-line"].includes(nextSettings.layoutMode)) nextSettings.layoutMode = "no-overlap";
   nextSettings.sheetWidth = Math.min(96, Math.max(1, Number(nextSettings.sheetWidth) || DEFAULT_SHEET_WIDTH_IN));
   nextSettings.sheetHeight = Math.min(96, Math.max(1, Number(nextSettings.sheetHeight) || DEFAULT_SHEET_HEIGHT_IN));

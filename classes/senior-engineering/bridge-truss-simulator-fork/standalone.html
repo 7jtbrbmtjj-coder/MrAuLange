@@ -786,31 +786,42 @@
     .tpl-total{display:flex;justify-content:space-between;margin-top:12px;padding-top:12px;border-top:1px solid var(--border);font-weight:700}.tpl-actions{display:grid;gap:8px;margin-top:14px}.tpl-actions button{width:100%}.tpl-help{font-size:11px;line-height:1.45;color:var(--text-muted);margin-top:10px}
     @media(max-width:760px){#tplModal{padding:10px}.tpl-body{grid-template-columns:1fr}.tpl-summary{position:static}.tpl-header{padding:14px}.tpl-body{padding:12px}.tpl-card-grid{grid-template-columns:1fr}}
 </style>
+  <style id="toolbar-layout">
+    .toolbar { flex-direction: column; align-items: stretch; gap: 6px; }
+    .toolbar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .toolbar-end { margin-left: auto; }
+    .toolbar [hidden] { display: none !important; }
+    #toolButtons { flex-wrap: wrap; flex: 1; border-right: none; padding-right: 0; }
+    #toolButtons button.active { background: var(--accent); color: #082f49; border-color: var(--accent); font-weight: 600; }
+    .file-menu .settings-popover { width: 220px; display: flex; flex-direction: column; gap: 6px; }
+    .file-menu #fileLinkStatus { max-width: none; white-space: normal; font-size: 11px; opacity: .75; }
+    .toolbar-end .settings-popover { left: auto; right: 0; }
+    .view-bar { position: absolute; top: 12px; right: 12px; z-index: 3; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 10px; max-width: calc(100% - 24px); padding: 6px 10px; background: rgba(15, 23, 42, 0.88); border: 1px solid var(--border); border-radius: 6px; }
+    .view-bar input[type="number"] { width: 70px; }
+    .canvas-status-stack { width: auto; max-width: calc(50% - 12px); }
+    @media (max-width: 1100px) { .view-bar { top: auto; bottom: 52px; } }
+  </style>
 </head>
 <body>
   <header class="toolbar">
-    <span class="file-badge" title="Saved bridge design file">File: <strong id="designFileName">unsaved design</strong></span>
-    <div class="tool-group">
-      <button id="saveDesignBtn">Save Design</button>
-      <button id="saveAsDesignBtn">Save As</button>
-      <button id="loadDesignBtn">Load Design</button>
-      <button id="historyBtn">History</button>
-      <button id="newFileBtn">New File</button>
+    <div class="toolbar-row">
+      <span class="file-badge" title="Saved bridge design file">File: <strong id="designFileName">unsaved design</strong></span>
+      <details class="settings-dropdown file-menu" id="fileMenu">
+        <summary aria-haspopup="true">File</summary>
+        <div class="settings-popover">
+          <button id="newFileBtn">New File</button>
+          <button id="loadDesignBtn">Load Design</button>
+          <button id="saveDesignBtn">Save Design</button>
+          <button id="saveAsDesignBtn">Save As</button>
+          <button id="historyBtn">History</button>
+          <span id="fileLinkStatus" style="font-size:11px;opacity:.75;align-self:center">Autosave-to-file unavailable in this browser — Save downloads a copy; work is kept in this browser</span>
+        </div>
+      </details>
       <input type="file" id="loadDesignInput" accept=".json,application/json" hidden="">
-      <span id="fileLinkStatus" style="font-size:11px;opacity:.75;align-self:center">Autosave-to-file unavailable in this browser — Save downloads a copy; work is kept in this browser</span>
-      <button id="clearAllBtn" class="danger">Clear All</button>
-    </div>
-    <div class="tool-group">
-      <label>
-        Support Type:
-        <select id="supportToolType">
-          <option value="pin">Pin (X &amp; Y)</option>
-          <option value="roller">Roller (Y only)</option>
-          <option value="none">None (Free)</option>
-        </select>
-      </label>
-    </div>
-    <div class="tool-group">
+      <button id="openCutLayoutBtn">Cut Layout</button>
+      <button id="openTestDataBtn">Test Data</button>
+      <button id="open3dBtn">3D View</button>
+      <div class="toolbar-end">
       <details class="settings-dropdown" id="settingsDropdown">
         <summary aria-haspopup="true">Settings</summary>
         <div class="settings-popover">
@@ -841,6 +852,8 @@
               <span>Deflection Scale</span>
               <input type="number" id="deflectScale" step="5" min="1" value="40">
             </div>
+            <label class="field-row" title="Inside distance between the two truss sides"><span>Bridge Width (<span data-distance-unit-label>mm</span>):</span> <input type="number" id="bridgeWidthInput" style="width:70px">
+      </label>
           </section>
           <section class="settings-pane" id="unitsPane" role="tabpanel" aria-labelledby="unitsTab" hidden>
             <div class="field-row">
@@ -867,48 +880,26 @@
           </section>
         </div>
       </details>
+      </div>
     </div>
-    <div class="tool-group">
-      <label title="Inside distance between the two truss sides">
-        Bridge Width (<span data-distance-unit-label>mm</span>):
-        <input type="number" id="bridgeWidthInput" style="width:70px">
+    <div class="toolbar-row">
+      <div class="tool-group" id="toolButtons">
+        <button data-tool="select" class="active">Select / Move</button>
+        <button data-tool="node">Add Node</button>
+        <button data-tool="member">Add Member</button>
+        <button data-tool="support">Set Support</button>
+        <label id="supportTypeField" hidden>
+        Support Type:
+        <select id="supportToolType">
+          <option value="pin">Pin (X &amp; Y)</option>
+          <option value="roller">Roller (Y only)</option>
+          <option value="none">None (Free)</option>
+        </select>
       </label>
-    </div>
-    <div class="tool-group">
-      <label>
-        <input type="checkbox" id="snapToggle" checked="">
-        Snap
-      </label>
-      <label>
-        Grid (<span data-distance-unit-label>mm</span>):
-        <input type="number" id="gridSizeSelect" min="0.05" max="11" step="any" value="0.5" style="width:70px">
-      </label>
-    </div>
-    <div class="tool-group">
-      <label>
-        <input type="checkbox" id="showForcesToggle" checked="">
-        Forces
-      </label>
-      <label>
-        <input type="checkbox" id="showReactionsToggle" checked="">
-        Reactions
-      </label>
-      <label>
-        <input type="checkbox" id="showDeflectionToggle" checked="">
-        Deflect
-      </label>
-    </div>
-    <div class="tool-group" id="toolButtons">
-      <button data-tool="select" class="active">Select / Move</button>
-      <button data-tool="node">Add Node</button>
-      <button data-tool="member">Add Member</button>
-      <button data-tool="support">Set Support</button>
-      <button data-tool="load">Apply Load</button>
-      <button id="resetViewBtn">Reset View</button>
-      <button data-tool="delete" class="danger">Delete</button>
-      <button id="openCutLayoutBtn">Cut Layout</button>
-      <button id="openTestDataBtn">Test Data</button>
-      <button id="open3dBtn">3D View</button>
+        <button data-tool="load">Apply Load</button>
+        <button data-tool="delete" class="danger">Delete</button>
+        <span class="toolbar-end"><button id="clearAllBtn" class="danger">Clear All</button></span>
+      </div>
     </div>
   </header>
   <main class="workspace-shell">
@@ -927,6 +918,29 @@
             </div>
           </div>
         </details>
+      </div>
+      <div class="view-bar">
+        <label>
+        <input type="checkbox" id="snapToggle" checked="">
+        Snap
+      </label>
+        <label>
+        Grid (<span data-distance-unit-label>mm</span>):
+        <input type="number" id="gridSizeSelect" min="0.05" max="11" step="any" value="0.5" style="width:70px">
+      </label>
+        <label>
+        <input type="checkbox" id="showForcesToggle" checked="">
+        Forces
+      </label>
+        <label>
+        <input type="checkbox" id="showReactionsToggle" checked="">
+        Reactions
+      </label>
+        <label>
+        <input type="checkbox" id="showDeflectionToggle" checked="">
+        Deflect
+      </label>
+        <button id="resetViewBtn">Reset View</button>
       </div>
       <div class="canvas-hud" id="hudText">Coords: (-1.00", 14.00") | Zoom: 100% | Tool: SELECT</div>
     </div>
@@ -1095,7 +1109,7 @@ const MEMBER_HOLE_DIAM_IN = 0.30;
 const MEMBER_HOLE_RADIUS_IN = MEMBER_HOLE_DIAM_IN / 2;
 const HOLE_RADIUS_IN = MEMBER_HOLE_RADIUS_IN;
 const CROSS_CENTER_W = 0.5;
-const CROSS_TENON_W = 0.25;
+const CROSS_TENON_W = 0.28;
 const CROSS_PIN_SLOT_WIDTH = 0.125;
 const CROSS_PIN_SLOT_LENGTH = 0.2;
 const CROSS_PIN_SLOT_R = CROSS_PIN_SLOT_WIDTH / 2;
@@ -3555,10 +3569,6 @@ function packPartsOnBoards(parts, boardCount, spacing) {
     (p.width <= SHEET_W + EPS && p.length <= SHEET_H + EPS);
   const oversized = parts.filter(p => !fits(p));
   const usable = parts.filter(fits);
-  const templates = buildPackTemplates(usable);
-  const area = usable.reduce((sum, p) =>
-    sum + templates.get(p)[0].boxes.reduce((subtotal, box) => subtotal + box.w * box.h, 0), 0);
-  const minBoards = Math.ceil(area / (SHEET_W * SHEET_H) - EPS);
   const orders = [
     (a, b) => b.length - a.length || b.width - a.width,
     (a, b) => b.length * b.width - a.length * a.width,
@@ -3566,18 +3576,17 @@ function packPartsOnBoards(parts, boardCount, spacing) {
   ];
   let best = null;
   for (const order of orders) {
-    const result = packOnce([...usable].sort(order), templates, boardCount, spacing, SHEET_W, SHEET_H);
-    const used = result.boards.filter(board => board.placed.length).length;
+    const result = packOnce([...usable].sort(order), boardCount, spacing, SHEET_W, SHEET_H);
     const score = [
       result.unplaced.length,
-      used,
+      result.boards.filter(b => b.placed.length).length,
       result.unplaced.reduce((sum, p) => sum + p.length * p.width, 0)
     ];
     if (!best || isLower(score, best.score)) best = { ...result, score };
-    if (!oversized.length && !result.unplaced.length && used <= minBoards) break;
   }
   return { boards: best.boards, unplaced: best.unplaced, oversized };
 }
+
 function isLower(a, b) {
   for (let i = 0; i < a.length; i++) {
     if (Math.abs(a[i] - b[i]) > 1e-6) return a[i] < b[i];
@@ -3603,24 +3612,10 @@ function localOccupancyBoxes(part, rotated) {
   if (!rotated) return boxes;
   return boxes.map(b => ({ x: W - (b.y + b.h), y: b.x, w: b.h, h: b.w }));
 }
-function buildPackTemplates(parts) {
-  const byShape = new Map(), byPart = new Map();
-  for (const part of parts) {
-    const key = JSON.stringify([part.kind, part.length, part.width, part.bodyWidth, part.endExtension, part.profile]);
-    let orientations = byShape.get(key);
-    if (!orientations) {
-      const rotations = part.kind === "spacer" || part.length === part.width ? [false] : [false, true];
-      orientations = rotations.map(rotated => ({
-        rotated,
-        w: rotated ? part.width : part.length,
-        h: rotated ? part.length : part.width,
-        boxes: localOccupancyBoxes(part, rotated)
-      }));
-      byShape.set(key, orientations);
-    }
-    byPart.set(part, orientations);
-  }
-  return byPart;
+function placedOccupancyBoxes(item) {
+  return localOccupancyBoxes(item, item.rotated).map(b => ({
+    x: item.x + b.x, y: item.y + b.y, w: b.w, h: b.h
+  }));
 }
 function boxesConflict(a, b, spacing) {
   const half = spacing / 2;
@@ -3629,58 +3624,68 @@ function boxesConflict(a, b, spacing) {
          a.y - half < b.y + b.h + half - 1e-6 &&
          a.y + a.h + half > b.y - half + 1e-6;
 }
-function packOnce(parts, templates, boardCount, spacing, SHEET_W, SHEET_H) {
+function packOnce(parts, boardCount, spacing, SHEET_W, SHEET_H) {
   const EPS = 1e-6;
   const boards = Array.from({ length: boardCount }, (_, idx) => ({ index: idx + 1, placed: [] }));
-  const spaces = boards.map(createBoardSpace);
+  // Per-board working data, updated only when a part lands on that board.
+  const states = boards.map(board => ({
+    board,
+    occupied: [],
+    xSet: new Set([0]),
+    ySet: new Set([0]),
+    xs: [0],
+    ys: [0],
+    right: 0,
+    bottom: 0
+  }));
   const unplaced = [];
+  const ascending = (a, b) => a - b;
+
+  function addToState(s, item) {
+    for (const b of placedOccupancyBoxes(item)) {
+      s.occupied.push(b);
+      s.xSet.add(Math.max(0, b.x + b.w + spacing));
+      s.ySet.add(Math.max(0, b.y + b.h + spacing));
+      s.xSet.add(Math.max(0, b.x - spacing));
+      s.ySet.add(Math.max(0, b.y - spacing));
+      s.right = Math.max(s.right, b.x + b.w);
+      s.bottom = Math.max(s.bottom, b.y + b.h);
+    }
+    s.xs = [...s.xSet].sort(ascending);
+    s.ys = [...s.ySet].sort(ascending);
+  }
+
   for (const p of parts) {
     let best = null;
-    for (const space of spaces) {
-      for (const { rotated, w, h, boxes } of templates.get(p)) {
-        for (const x of space.xs) {
-          if (x + w > SHEET_W + EPS) break;
-          for (const y of space.ys) {
-            if (y + h > SHEET_H + EPS) break;
-            const score = [Math.max(y + h, space.bottom), Math.max(x + w, space.right), y, x];
-            if (best && !isLower(score, best.score)) continue;
-            if (overlapsAny(boxes, x, y, space.occupied, spacing)) continue;
-            best = { space, x, y, w, h, rotated, boxes, score };
-          }
+    const rotations = p.kind === "spacer" ? [false] : [false, true];
+    const shapes = rotations.map(rotated => ({
+      rotated,
+      w: rotated ? p.width : p.length,
+      h: rotated ? p.length : p.width,
+      local: localOccupancyBoxes(p, rotated)
+    }));
+    for (const s of states) {
+      const { occupied, xs, ys } = s;
+      for (const { rotated, w, h, local } of shapes) {
+        for (const x of xs) for (const y of ys) {
+          if (x + w > SHEET_W + EPS || y + h > SHEET_H + EPS) continue;
+          const clash = local.some(l => {
+            const a = { x: x + l.x, y: y + l.y, w: l.w, h: l.h };
+            return occupied.some(b => boxesConflict(a, b, spacing));
+          });
+          if (clash) continue;
+          const score = [Math.max(y + h, s.bottom), Math.max(x + w, s.right), y, x];
+          if (!best || isLower(score, best.score)) best = { state: s, x, y, w, h, rotated, score };
         }
       }
       if (best) break;
     }
     if (!best) { unplaced.push(p); continue; }
-    best.space.board.placed.push({ ...p, x: best.x, y: best.y, w: best.w, h: best.h, rotated: best.rotated });
-    occupy(best.space, best.boxes, best.x, best.y, spacing);
+    const item = { ...p, x: best.x, y: best.y, w: best.w, h: best.h, rotated: best.rotated };
+    best.state.board.placed.push(item);
+    addToState(best.state, item);
   }
   return { boards, unplaced };
-}
-function createBoardSpace(board) {
-  return { board, occupied: [], right: 0, bottom: 0, xs: [0], ys: [0] };
-}
-function occupy(space, boxes, x, y, spacing) {
-  const xs = new Set(space.xs), ys = new Set(space.ys);
-  for (const local of boxes) {
-    const box = { x: x + local.x, y: y + local.y, w: local.w, h: local.h };
-    space.occupied.push(box);
-    space.right = Math.max(space.right, box.x + box.w);
-    space.bottom = Math.max(space.bottom, box.y + box.h);
-    xs.add(Math.max(0, box.x + box.w + spacing)).add(Math.max(0, box.x - spacing));
-    ys.add(Math.max(0, box.y + box.h + spacing)).add(Math.max(0, box.y - spacing));
-  }
-  space.xs = [...xs].sort((a, b) => a - b);
-  space.ys = [...ys].sort((a, b) => a - b);
-}
-function overlapsAny(boxes, x, y, occupied, spacing) {
-  for (const local of boxes) {
-    const candidate = { x: x + local.x, y: y + local.y, w: local.w, h: local.h };
-    for (const existing of occupied) {
-      if (boxesConflict(candidate, existing, spacing)) return true;
-    }
-  }
-  return false;
 }
 
 function buildCapsulePath(x, y, w, h) {
@@ -3879,18 +3884,6 @@ function testRoundedRectPoints(item) {
   }
   return pts;
 }
-function boundsOf(points, pad = 1e-5) {
-  const xs = points.map(point => point[0]), ys = points.map(point => point[1]);
-  return {
-    x0: Math.min(...xs) - pad,
-    x1: Math.max(...xs) + pad,
-    y0: Math.min(...ys) - pad,
-    y1: Math.max(...ys) + pad
-  };
-}
-function boundsTouch(a, b) {
-  return a.x0 <= b.x1 && a.x1 >= b.x0 && a.y0 <= b.y1 && a.y1 >= b.y0;
-}
 function unionMemberBoundarySVG(board, strokeW) {
   const polygons = board.placed
     .filter(item => ["member", "test", "cross", "pin", "spacer"].includes(item.kind))
@@ -3902,22 +3895,17 @@ function unionMemberBoundarySVG(board, strokeW) {
       return memberPolygonPoints(item);
     });
   if (!polygons.length) return "";
-    const polyBounds = polygons.map(poly => boundsOf(poly));
-    const polyEdges = polygons.map((poly, polygonIndex) => poly.map((a, i) => {
-      const b = poly[(i + 1) % poly.length];
-      return { a, b, polygonIndex, bounds: boundsOf([a, b]) };
-    }));
-    const edges = polyEdges.flat();
+  const edges = [];
+  polygons.forEach((poly, polygonIndex) => {
+    for (let i = 0; i < poly.length; i++) edges.push({ a: poly[i], b: poly[(i + 1) % poly.length], polygonIndex });
+  });
   const pieces = [], snap = n => Math.round(n * 100000) / 100000;
   for (let ei = 0; ei < edges.length; ei++) {
     const edge = edges[ei], ts = [0, 1];
-      polyEdges.forEach((otherEdges, polygonIndex) => {
-        if (!boundsTouch(edge.bounds, polyBounds[polygonIndex])) return;
-        for (const other of otherEdges) {
-          if (other === edge || !boundsTouch(edge.bounds, other.bounds)) continue;
-          addSplitParameters(edge.a, edge.b, other.a, other.b, ts);
-        }
-      });
+    for (let ej = 0; ej < edges.length; ej++) {
+      if (ei === ej) continue;
+      addSplitParameters(edge.a, edge.b, edges[ej].a, edges[ej].b, ts);
+    }
     ts.sort((a, b) => a - b);
     const uniq = ts.filter((t, i) => !i || t - ts[i - 1] > 1e-8);
     for (let k = 0; k < uniq.length - 1; k++) {
@@ -3926,8 +3914,7 @@ function unionMemberBoundarySVG(board, strokeW) {
       const p = [edge.a[0] + (edge.b[0] - edge.a[0]) * t0, edge.a[1] + (edge.b[1] - edge.a[1]) * t0];
       const q = [edge.a[0] + (edge.b[0] - edge.a[0]) * t1, edge.a[1] + (edge.b[1] - edge.a[1]) * t1];
       const mid = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
-      const hidden = polygons.some((poly, pi) => pi !== edge.polygonIndex &&
-        boundsTouch(edge.bounds, polyBounds[pi]) && pointInPolygon(mid, poly) === 1);
+      const hidden = polygons.some((poly, pi) => pi !== edge.polygonIndex && pointInPolygon(mid, poly) === 1);
       if (!hidden) pieces.push([p, q]);
     }
   }
@@ -4088,23 +4075,30 @@ function downloadBoardSVG(board) {
 }
 
 const LayoutCache = (() => {
+  let modelRevision = 0;
   let cachedKey = "";
+  let cachedParts = null;
   let cachedPacking = null;
-  function get() {
-    const cut = buildAllCutParts();
-    const { boardCount, sheetWidth, sheetHeight, layoutMode, partSpacing } = state.settings;
-    const spacing = layoutMode === "shared-line" ? 0 : partSpacing;
-    const key = JSON.stringify([boardCount, sheetWidth, sheetHeight, spacing, layoutMode, cut.parts]);
-    if (key !== cachedKey) {
-      cachedPacking = cut.parts.length
-        ? packPartsOnBoards(cut.parts, boardCount, spacing)
-        : { boards: [], unplaced: [], oversized: [] };
-      cachedKey = key;
-    }
-    return { ...cut, ...cachedPacking };
+  function invalidate() { modelRevision += 1; cachedKey = ""; cachedParts = null; cachedPacking = null; }
+  function key() {
+    const spacing = state.settings.layoutMode === "shared-line" ? 0 : state.settings.partSpacing;
+    return [modelRevision, state.settings.boardCount, state.settings.sheetWidth, state.settings.sheetHeight, spacing, state.settings.layoutMode].join("|");
   }
-  return Object.freeze({ get });
+  function get() {
+    const nextKey = key();
+    if (nextKey !== cachedKey) {
+      cachedParts = buildAllCutParts();
+      cachedPacking = cachedParts.parts.length
+        ? packPartsOnBoards(cachedParts.parts, state.settings.boardCount, state.settings.layoutMode === "shared-line" ? 0 : state.settings.partSpacing)
+        : { boards: [], unplaced: [], oversized: [] };
+      cachedKey = nextKey;
+    }
+    return { ...cachedParts, ...cachedPacking };
+  }
+  return Object.freeze({ get, invalidate });
 })();
+
+window.LayoutCache = LayoutCache;
 
 let previewTimer = null;
 function schedulePreview() {
@@ -4230,7 +4224,6 @@ function renderCutLayoutModal() {
     });
   });
 }
-
 </script>
   <script>
 function resizeCanvas() {
@@ -4396,6 +4389,7 @@ document.querySelectorAll("#toolButtons button[data-tool]").forEach(btn => {
     state.ui.memberStartNodeId = null;
     document.querySelectorAll("#toolButtons button[data-tool]").forEach(b => b.classList.remove("active"));
     btn.classList.add("active");
+    document.getElementById("supportTypeField").hidden = state.ui.tool !== "support";
     draw();
   });
 });
@@ -4542,6 +4536,14 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("keydown", e => {
   if (e.key === "Escape" && settingsDropdown.open) settingsDropdown.open = false;
+});
+
+const fileMenu = document.getElementById("fileMenu");
+document.addEventListener("click", e => {
+  if (!fileMenu.contains(e.target) || e.target.closest("button")) fileMenu.open = false;
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") fileMenu.open = false;
 });
 
 const cutModal = document.getElementById("cutLayoutModal");
@@ -4775,7 +4777,6 @@ function validateAndCloneTestData(raw, check, num) {
     tension: { widths: tWidths, trials: tensTrials }
   };
 }
-
 </script>
   <script>
 async function saveDesign(saveAs) {

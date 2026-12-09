@@ -62,10 +62,6 @@ function packPartsOnBoards(parts, boardCount, spacing) {
     (p.width <= SHEET_W + EPS && p.length <= SHEET_H + EPS);
   const oversized = parts.filter(p => !fits(p));
   const usable = parts.filter(fits);
-  const templates = buildPackTemplates(usable);
-  const area = usable.reduce((sum, p) =>
-    sum + templates.get(p)[0].boxes.reduce((subtotal, box) => subtotal + box.w * box.h, 0), 0);
-  const minBoards = Math.ceil(area / (SHEET_W * SHEET_H) - EPS);
   const orders = [
     (a, b) => b.length - a.length || b.width - a.width,
     (a, b) => b.length * b.width - a.length * a.width,
@@ -73,18 +69,17 @@ function packPartsOnBoards(parts, boardCount, spacing) {
   ];
   let best = null;
   for (const order of orders) {
-    const result = packOnce([...usable].sort(order), templates, boardCount, spacing, SHEET_W, SHEET_H);
-    const used = result.boards.filter(board => board.placed.length).length;
+    const result = packOnce([...usable].sort(order), boardCount, spacing, SHEET_W, SHEET_H);
     const score = [
       result.unplaced.length,
-      used,
+      result.boards.filter(b => b.placed.length).length,
       result.unplaced.reduce((sum, p) => sum + p.length * p.width, 0)
     ];
     if (!best || isLower(score, best.score)) best = { ...result, score };
-    if (!oversized.length && !result.unplaced.length && used <= minBoards) break;
   }
   return { boards: best.boards, unplaced: best.unplaced, oversized };
 }
+
 function isLower(a, b) {
   for (let i = 0; i < a.length; i++) {
     if (Math.abs(a[i] - b[i]) > 1e-6) return a[i] < b[i];
@@ -110,24 +105,10 @@ function localOccupancyBoxes(part, rotated) {
   if (!rotated) return boxes;
   return boxes.map(b => ({ x: W - (b.y + b.h), y: b.x, w: b.h, h: b.w }));
 }
-function buildPackTemplates(parts) {
-  const byShape = new Map(), byPart = new Map();
-  for (const part of parts) {
-    const key = JSON.stringify([part.kind, part.length, part.width, part.bodyWidth, part.endExtension, part.profile]);
-    let orientations = byShape.get(key);
-    if (!orientations) {
-      const rotations = part.kind === "spacer" || part.length === part.width ? [false] : [false, true];
-      orientations = rotations.map(rotated => ({
-        rotated,
-        w: rotated ? part.width : part.length,
-        h: rotated ? part.length : part.width,
-        boxes: localOccupancyBoxes(part, rotated)
-      }));
-      byShape.set(key, orientations);
-    }
-    byPart.set(part, orientations);
-  }
-  return byPart;
+function placedOccupancyBoxes(item) {
+  return localOccupancyBoxes(item, item.rotated).map(b => ({
+    x: item.x + b.x, y: item.y + b.y, w: b.w, h: b.h
+  }));
 }
 function boxesConflict(a, b, spacing) {
   const half = spacing / 2;
@@ -136,58 +117,68 @@ function boxesConflict(a, b, spacing) {
          a.y - half < b.y + b.h + half - 1e-6 &&
          a.y + a.h + half > b.y - half + 1e-6;
 }
-function packOnce(parts, templates, boardCount, spacing, SHEET_W, SHEET_H) {
+function packOnce(parts, boardCount, spacing, SHEET_W, SHEET_H) {
   const EPS = 1e-6;
   const boards = Array.from({ length: boardCount }, (_, idx) => ({ index: idx + 1, placed: [] }));
-  const spaces = boards.map(createBoardSpace);
+  // Per-board working data, updated only when a part lands on that board.
+  const states = boards.map(board => ({
+    board,
+    occupied: [],
+    xSet: new Set([0]),
+    ySet: new Set([0]),
+    xs: [0],
+    ys: [0],
+    right: 0,
+    bottom: 0
+  }));
   const unplaced = [];
+  const ascending = (a, b) => a - b;
+
+  function addToState(s, item) {
+    for (const b of placedOccupancyBoxes(item)) {
+      s.occupied.push(b);
+      s.xSet.add(Math.max(0, b.x + b.w + spacing));
+      s.ySet.add(Math.max(0, b.y + b.h + spacing));
+      s.xSet.add(Math.max(0, b.x - spacing));
+      s.ySet.add(Math.max(0, b.y - spacing));
+      s.right = Math.max(s.right, b.x + b.w);
+      s.bottom = Math.max(s.bottom, b.y + b.h);
+    }
+    s.xs = [...s.xSet].sort(ascending);
+    s.ys = [...s.ySet].sort(ascending);
+  }
+
   for (const p of parts) {
     let best = null;
-    for (const space of spaces) {
-      for (const { rotated, w, h, boxes } of templates.get(p)) {
-        for (const x of space.xs) {
-          if (x + w > SHEET_W + EPS) break;
-          for (const y of space.ys) {
-            if (y + h > SHEET_H + EPS) break;
-            const score = [Math.max(y + h, space.bottom), Math.max(x + w, space.right), y, x];
-            if (best && !isLower(score, best.score)) continue;
-            if (overlapsAny(boxes, x, y, space.occupied, spacing)) continue;
-            best = { space, x, y, w, h, rotated, boxes, score };
-          }
+    const rotations = p.kind === "spacer" ? [false] : [false, true];
+    const shapes = rotations.map(rotated => ({
+      rotated,
+      w: rotated ? p.width : p.length,
+      h: rotated ? p.length : p.width,
+      local: localOccupancyBoxes(p, rotated)
+    }));
+    for (const s of states) {
+      const { occupied, xs, ys } = s;
+      for (const { rotated, w, h, local } of shapes) {
+        for (const x of xs) for (const y of ys) {
+          if (x + w > SHEET_W + EPS || y + h > SHEET_H + EPS) continue;
+          const clash = local.some(l => {
+            const a = { x: x + l.x, y: y + l.y, w: l.w, h: l.h };
+            return occupied.some(b => boxesConflict(a, b, spacing));
+          });
+          if (clash) continue;
+          const score = [Math.max(y + h, s.bottom), Math.max(x + w, s.right), y, x];
+          if (!best || isLower(score, best.score)) best = { state: s, x, y, w, h, rotated, score };
         }
       }
       if (best) break;
     }
     if (!best) { unplaced.push(p); continue; }
-    best.space.board.placed.push({ ...p, x: best.x, y: best.y, w: best.w, h: best.h, rotated: best.rotated });
-    occupy(best.space, best.boxes, best.x, best.y, spacing);
+    const item = { ...p, x: best.x, y: best.y, w: best.w, h: best.h, rotated: best.rotated };
+    best.state.board.placed.push(item);
+    addToState(best.state, item);
   }
   return { boards, unplaced };
-}
-function createBoardSpace(board) {
-  return { board, occupied: [], right: 0, bottom: 0, xs: [0], ys: [0] };
-}
-function occupy(space, boxes, x, y, spacing) {
-  const xs = new Set(space.xs), ys = new Set(space.ys);
-  for (const local of boxes) {
-    const box = { x: x + local.x, y: y + local.y, w: local.w, h: local.h };
-    space.occupied.push(box);
-    space.right = Math.max(space.right, box.x + box.w);
-    space.bottom = Math.max(space.bottom, box.y + box.h);
-    xs.add(Math.max(0, box.x + box.w + spacing)).add(Math.max(0, box.x - spacing));
-    ys.add(Math.max(0, box.y + box.h + spacing)).add(Math.max(0, box.y - spacing));
-  }
-  space.xs = [...xs].sort((a, b) => a - b);
-  space.ys = [...ys].sort((a, b) => a - b);
-}
-function overlapsAny(boxes, x, y, occupied, spacing) {
-  for (const local of boxes) {
-    const candidate = { x: x + local.x, y: y + local.y, w: local.w, h: local.h };
-    for (const existing of occupied) {
-      if (boxesConflict(candidate, existing, spacing)) return true;
-    }
-  }
-  return false;
 }
 
 function buildCapsulePath(x, y, w, h) {
@@ -386,18 +377,6 @@ function testRoundedRectPoints(item) {
   }
   return pts;
 }
-function boundsOf(points, pad = 1e-5) {
-  const xs = points.map(point => point[0]), ys = points.map(point => point[1]);
-  return {
-    x0: Math.min(...xs) - pad,
-    x1: Math.max(...xs) + pad,
-    y0: Math.min(...ys) - pad,
-    y1: Math.max(...ys) + pad
-  };
-}
-function boundsTouch(a, b) {
-  return a.x0 <= b.x1 && a.x1 >= b.x0 && a.y0 <= b.y1 && a.y1 >= b.y0;
-}
 function unionMemberBoundarySVG(board, strokeW) {
   const polygons = board.placed
     .filter(item => ["member", "test", "cross", "pin", "spacer"].includes(item.kind))
@@ -409,22 +388,17 @@ function unionMemberBoundarySVG(board, strokeW) {
       return memberPolygonPoints(item);
     });
   if (!polygons.length) return "";
-    const polyBounds = polygons.map(poly => boundsOf(poly));
-    const polyEdges = polygons.map((poly, polygonIndex) => poly.map((a, i) => {
-      const b = poly[(i + 1) % poly.length];
-      return { a, b, polygonIndex, bounds: boundsOf([a, b]) };
-    }));
-    const edges = polyEdges.flat();
+  const edges = [];
+  polygons.forEach((poly, polygonIndex) => {
+    for (let i = 0; i < poly.length; i++) edges.push({ a: poly[i], b: poly[(i + 1) % poly.length], polygonIndex });
+  });
   const pieces = [], snap = n => Math.round(n * 100000) / 100000;
   for (let ei = 0; ei < edges.length; ei++) {
     const edge = edges[ei], ts = [0, 1];
-      polyEdges.forEach((otherEdges, polygonIndex) => {
-        if (!boundsTouch(edge.bounds, polyBounds[polygonIndex])) return;
-        for (const other of otherEdges) {
-          if (other === edge || !boundsTouch(edge.bounds, other.bounds)) continue;
-          addSplitParameters(edge.a, edge.b, other.a, other.b, ts);
-        }
-      });
+    for (let ej = 0; ej < edges.length; ej++) {
+      if (ei === ej) continue;
+      addSplitParameters(edge.a, edge.b, edges[ej].a, edges[ej].b, ts);
+    }
     ts.sort((a, b) => a - b);
     const uniq = ts.filter((t, i) => !i || t - ts[i - 1] > 1e-8);
     for (let k = 0; k < uniq.length - 1; k++) {
@@ -433,8 +407,7 @@ function unionMemberBoundarySVG(board, strokeW) {
       const p = [edge.a[0] + (edge.b[0] - edge.a[0]) * t0, edge.a[1] + (edge.b[1] - edge.a[1]) * t0];
       const q = [edge.a[0] + (edge.b[0] - edge.a[0]) * t1, edge.a[1] + (edge.b[1] - edge.a[1]) * t1];
       const mid = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
-      const hidden = polygons.some((poly, pi) => pi !== edge.polygonIndex &&
-        boundsTouch(edge.bounds, polyBounds[pi]) && pointInPolygon(mid, poly) === 1);
+      const hidden = polygons.some((poly, pi) => pi !== edge.polygonIndex && pointInPolygon(mid, poly) === 1);
       if (!hidden) pieces.push([p, q]);
     }
   }
@@ -595,23 +568,30 @@ function downloadBoardSVG(board) {
 }
 
 const LayoutCache = (() => {
+  let modelRevision = 0;
   let cachedKey = "";
+  let cachedParts = null;
   let cachedPacking = null;
-  function get() {
-    const cut = buildAllCutParts();
-    const { boardCount, sheetWidth, sheetHeight, layoutMode, partSpacing } = state.settings;
-    const spacing = layoutMode === "shared-line" ? 0 : partSpacing;
-    const key = JSON.stringify([boardCount, sheetWidth, sheetHeight, spacing, layoutMode, cut.parts]);
-    if (key !== cachedKey) {
-      cachedPacking = cut.parts.length
-        ? packPartsOnBoards(cut.parts, boardCount, spacing)
-        : { boards: [], unplaced: [], oversized: [] };
-      cachedKey = key;
-    }
-    return { ...cut, ...cachedPacking };
+  function invalidate() { modelRevision += 1; cachedKey = ""; cachedParts = null; cachedPacking = null; }
+  function key() {
+    const spacing = state.settings.layoutMode === "shared-line" ? 0 : state.settings.partSpacing;
+    return [modelRevision, state.settings.boardCount, state.settings.sheetWidth, state.settings.sheetHeight, spacing, state.settings.layoutMode].join("|");
   }
-  return Object.freeze({ get });
+  function get() {
+    const nextKey = key();
+    if (nextKey !== cachedKey) {
+      cachedParts = buildAllCutParts();
+      cachedPacking = cachedParts.parts.length
+        ? packPartsOnBoards(cachedParts.parts, state.settings.boardCount, state.settings.layoutMode === "shared-line" ? 0 : state.settings.partSpacing)
+        : { boards: [], unplaced: [], oversized: [] };
+      cachedKey = nextKey;
+    }
+    return { ...cachedParts, ...cachedPacking };
+  }
+  return Object.freeze({ get, invalidate });
 })();
+
+window.LayoutCache = LayoutCache;
 
 let previewTimer = null;
 function schedulePreview() {
@@ -737,4 +717,3 @@ function renderCutLayoutModal() {
     });
   });
 }
-

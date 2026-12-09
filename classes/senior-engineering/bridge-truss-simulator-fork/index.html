@@ -7,31 +7,42 @@
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="history.css">
   <link rel="stylesheet" href="test-material-generator.css">
+  <style id="toolbar-layout">
+    .toolbar { flex-direction: column; align-items: stretch; gap: 6px; }
+    .toolbar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .toolbar-end { margin-left: auto; }
+    .toolbar [hidden] { display: none !important; }
+    #toolButtons { flex-wrap: wrap; flex: 1; border-right: none; padding-right: 0; }
+    #toolButtons button.active { background: var(--accent); color: #082f49; border-color: var(--accent); font-weight: 600; }
+    .file-menu .settings-popover { width: 220px; display: flex; flex-direction: column; gap: 6px; }
+    .file-menu #fileLinkStatus { max-width: none; white-space: normal; font-size: 11px; opacity: .75; }
+    .toolbar-end .settings-popover { left: auto; right: 0; }
+    .view-bar { position: absolute; top: 12px; right: 12px; z-index: 3; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 10px; max-width: calc(100% - 24px); padding: 6px 10px; background: rgba(15, 23, 42, 0.88); border: 1px solid var(--border); border-radius: 6px; }
+    .view-bar input[type="number"] { width: 70px; }
+    .canvas-status-stack { width: auto; max-width: calc(50% - 12px); }
+    @media (max-width: 1100px) { .view-bar { top: auto; bottom: 52px; } }
+  </style>
 </head>
 <body>
   <header class="toolbar">
-    <span class="file-badge" title="Saved bridge design file">File: <strong id="designFileName">unsaved design</strong></span>
-    <div class="tool-group">
-      <button id="saveDesignBtn">Save Design</button>
-      <button id="saveAsDesignBtn">Save As</button>
-      <button id="loadDesignBtn">Load Design</button>
-      <button id="historyBtn">History</button>
-      <button id="newFileBtn">New File</button>
+    <div class="toolbar-row">
+      <span class="file-badge" title="Saved bridge design file">File: <strong id="designFileName">unsaved design</strong></span>
+      <details class="settings-dropdown file-menu" id="fileMenu">
+        <summary aria-haspopup="true">File</summary>
+        <div class="settings-popover">
+          <button id="newFileBtn">New File</button>
+          <button id="loadDesignBtn">Load Design</button>
+          <button id="saveDesignBtn">Save Design</button>
+          <button id="saveAsDesignBtn">Save As</button>
+          <button id="historyBtn">History</button>
+          <span id="fileLinkStatus" style="font-size:11px;opacity:.75;align-self:center">Autosave-to-file unavailable in this browser — Save downloads a copy; work is kept in this browser</span>
+        </div>
+      </details>
       <input type="file" id="loadDesignInput" accept=".json,application/json" hidden="">
-      <span id="fileLinkStatus" style="font-size:11px;opacity:.75;align-self:center">Autosave-to-file unavailable in this browser — Save downloads a copy; work is kept in this browser</span>
-      <button id="clearAllBtn" class="danger">Clear All</button>
-    </div>
-    <div class="tool-group">
-      <label>
-        Support Type:
-        <select id="supportToolType">
-          <option value="pin">Pin (X &amp; Y)</option>
-          <option value="roller">Roller (Y only)</option>
-          <option value="none">None (Free)</option>
-        </select>
-      </label>
-    </div>
-    <div class="tool-group">
+      <button id="openCutLayoutBtn">Cut Layout</button>
+      <button id="openTestDataBtn">Test Data</button>
+      <button id="open3dBtn">3D View</button>
+      <div class="toolbar-end">
       <details class="settings-dropdown" id="settingsDropdown">
         <summary aria-haspopup="true">Settings</summary>
         <div class="settings-popover">
@@ -62,6 +73,8 @@
               <span>Deflection Scale</span>
               <input type="number" id="deflectScale" step="5" min="1" value="40">
             </div>
+            <label class="field-row" title="Inside distance between the two truss sides"><span>Bridge Width (<span data-distance-unit-label>mm</span>):</span> <input type="number" id="bridgeWidthInput" style="width:70px">
+      </label>
           </section>
           <section class="settings-pane" id="unitsPane" role="tabpanel" aria-labelledby="unitsTab" hidden>
             <div class="field-row">
@@ -88,48 +101,26 @@
           </section>
         </div>
       </details>
+      </div>
     </div>
-    <div class="tool-group">
-      <label title="Inside distance between the two truss sides">
-        Bridge Width (<span data-distance-unit-label>mm</span>):
-        <input type="number" id="bridgeWidthInput" style="width:70px">
+    <div class="toolbar-row">
+      <div class="tool-group" id="toolButtons">
+        <button data-tool="select" class="active">Select / Move</button>
+        <button data-tool="node">Add Node</button>
+        <button data-tool="member">Add Member</button>
+        <button data-tool="support">Set Support</button>
+        <label id="supportTypeField" hidden>
+        Support Type:
+        <select id="supportToolType">
+          <option value="pin">Pin (X &amp; Y)</option>
+          <option value="roller">Roller (Y only)</option>
+          <option value="none">None (Free)</option>
+        </select>
       </label>
-    </div>
-    <div class="tool-group">
-      <label>
-        <input type="checkbox" id="snapToggle" checked="">
-        Snap
-      </label>
-      <label>
-        Grid (<span data-distance-unit-label>mm</span>):
-        <input type="number" id="gridSizeSelect" min="0.05" max="11" step="any" value="0.5" style="width:70px">
-      </label>
-    </div>
-    <div class="tool-group">
-      <label>
-        <input type="checkbox" id="showForcesToggle" checked="">
-        Forces
-      </label>
-      <label>
-        <input type="checkbox" id="showReactionsToggle" checked="">
-        Reactions
-      </label>
-      <label>
-        <input type="checkbox" id="showDeflectionToggle" checked="">
-        Deflect
-      </label>
-    </div>
-    <div class="tool-group" id="toolButtons">
-      <button data-tool="select" class="active">Select / Move</button>
-      <button data-tool="node">Add Node</button>
-      <button data-tool="member">Add Member</button>
-      <button data-tool="support">Set Support</button>
-      <button data-tool="load">Apply Load</button>
-      <button id="resetViewBtn">Reset View</button>
-      <button data-tool="delete" class="danger">Delete</button>
-      <button id="openCutLayoutBtn">Cut Layout</button>
-      <button id="openTestDataBtn">Test Data</button>
-      <button id="open3dBtn">3D View</button>
+        <button data-tool="load">Apply Load</button>
+        <button data-tool="delete" class="danger">Delete</button>
+        <span class="toolbar-end"><button id="clearAllBtn" class="danger">Clear All</button></span>
+      </div>
     </div>
   </header>
   <main class="workspace-shell">
@@ -148,6 +139,29 @@
             </div>
           </div>
         </details>
+      </div>
+      <div class="view-bar">
+        <label>
+        <input type="checkbox" id="snapToggle" checked="">
+        Snap
+      </label>
+        <label>
+        Grid (<span data-distance-unit-label>mm</span>):
+        <input type="number" id="gridSizeSelect" min="0.05" max="11" step="any" value="0.5" style="width:70px">
+      </label>
+        <label>
+        <input type="checkbox" id="showForcesToggle" checked="">
+        Forces
+      </label>
+        <label>
+        <input type="checkbox" id="showReactionsToggle" checked="">
+        Reactions
+      </label>
+        <label>
+        <input type="checkbox" id="showDeflectionToggle" checked="">
+        Deflect
+      </label>
+        <button id="resetViewBtn">Reset View</button>
       </div>
       <div class="canvas-hud" id="hudText">Coords: (-1.00", 14.00") | Zoom: 100% | Tool: SELECT</div>
     </div>

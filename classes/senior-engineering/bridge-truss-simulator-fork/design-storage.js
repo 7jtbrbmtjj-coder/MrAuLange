@@ -53,7 +53,8 @@ function refreshSettingInputs() {
     if (!el) continue;
     if (el.type === "checkbox") el.checked = Boolean(state.settings[key]);
     else if (DISTANCE_SETTING_SPECS[key]) {
-      setDistanceInput(el, state.settings[key], DISTANCE_SETTING_SPECS[key]);
+      if (key === "kerfOffset") setKerfOffsetInput(el, state.settings[key], DISTANCE_SETTING_SPECS[key]);
+      else setDistanceInput(el, state.settings[key], DISTANCE_SETTING_SPECS[key]);
     } else el.value = state.settings[key];
   }
   setDistanceInput(document.getElementById("bridgeWidthInput"), state.settings.sideGap, DISTANCE_SETTING_SPECS.sideGap);

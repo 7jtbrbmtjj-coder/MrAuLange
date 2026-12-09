@@ -454,7 +454,7 @@ document.getElementById("partSpacingInput").addEventListener("change", e => {
 });
 document.getElementById("kerfOffsetInput").addEventListener("change", e => {
   state.settings.kerfOffset = Math.min(DISTANCE_SETTING_SPECS.kerfOffset.max, Math.max(0, fromDisplayDistance(e.target.value) || 0));
-  setDistanceInput(e.target, state.settings.kerfOffset, DISTANCE_SETTING_SPECS.kerfOffset);
+  setKerfOffsetInput(e.target, state.settings.kerfOffset, DISTANCE_SETTING_SPECS.kerfOffset);
   renderCutLayoutModal();
 });
 document.getElementById("layoutModeInput").addEventListener("change", e => {
@@ -465,6 +465,7 @@ document.getElementById("layoutModeInput").addEventListener("change", e => {
   renderCutLayoutModal();
 });
 document.getElementById("printSheetsBtn").addEventListener("click", () => {
+  setKerfCalibrationOutputOffset(LayoutCache.get().boards);
   window.print();
 });
 

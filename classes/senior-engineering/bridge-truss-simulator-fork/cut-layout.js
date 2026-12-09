@@ -665,7 +665,14 @@ function buildBoardSVGString(board, isForExport = false) {
   </svg>`;
 }
 
+function setKerfCalibrationOutputOffset(boards) {
+  const calibrationPart = boards.flatMap(board => board.placed).find(item => item.testType === "kerf");
+  window.__kerfCalibrationCutOffset = calibrationPart?.kerfOffset ?? null;
+  window.__kerfCalibrationSideIn = calibrationPart?.length ?? null;
+}
+
 function downloadBoardSVG(board) {
+  setKerfCalibrationOutputOffset([board]);
   const svgText = buildBoardSVGString(board, true);
   const blob = new Blob([svgText], { type: "image/svg+xml;charset=utf-8" });
   const url = URL.createObjectURL(blob);
@@ -789,7 +796,7 @@ function renderCutLayoutModal() {
   schedulePreview();
   document.getElementById("boardCountLabel").textContent = state.settings.boardCount;
   const kerfSubtitle = state.settings.kerfOffset > 0
-    ? ` · ${formatDistanceWithUnit(state.settings.kerfOffset)} kerf offset per side`
+    ? ` · ${formatKerfOffsetWithUnit(state.settings.kerfOffset)} kerf offset per side`
     : "";
   document.getElementById("cutLayoutSubtitle").textContent = `${formatDistanceWithUnit(state.settings.sheetWidth)} × ${formatDistanceWithUnit(state.settings.sheetHeight)} sheets · Members, Cross-Supports, ${formatDistanceWithUnit(SPACER_OUTER_DIAM)} Spacers & Tapered Pins${kerfSubtitle}`;
   document.getElementById("layoutModeInput").value = state.settings.layoutMode;
@@ -797,7 +804,7 @@ function renderCutLayoutModal() {
   document.getElementById("partSpacingInput").disabled = state.settings.layoutMode === "shared-line";
   setDistanceInput(document.getElementById("sheetWidthInput"), state.settings.sheetWidth, DISTANCE_SETTING_SPECS.sheetWidth);
   setDistanceInput(document.getElementById("sheetHeightInput"), state.settings.sheetHeight, DISTANCE_SETTING_SPECS.sheetHeight);
-  setDistanceInput(document.getElementById("kerfOffsetInput"), state.settings.kerfOffset, DISTANCE_SETTING_SPECS.kerfOffset);
+  setKerfOffsetInput(document.getElementById("kerfOffsetInput"), state.settings.kerfOffset, DISTANCE_SETTING_SPECS.kerfOffset);
   const container = document.getElementById("boardsContainer");
   const { parts, jointCount, spacerCount, pinCount, boards, unplaced, oversized, isTestLayout } = LayoutCache.get();
   if (parts.length === 0) {

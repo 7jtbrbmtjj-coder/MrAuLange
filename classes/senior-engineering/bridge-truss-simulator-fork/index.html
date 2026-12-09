@@ -365,7 +365,7 @@
           <div class="tpl-total"><span>Total pieces</span><strong id="tplTotal">0</strong></div>
           <section class="tpl-calibration" aria-labelledby="tplCalibrationTitle">
             <h4 id="tplCalibrationTitle">Kerf Offset Calibration</h4>
-            <p>Measure the square plug that falls out, not the opening left in the sheet. Enter its X and Y dimensions. The calculator averages them and adjusts the current per-side offset.</p>
+            <p id="tplKerfCalibrationHelp">Measure the square plug that falls out, not the opening left in the sheet. Enter its X and Y dimensions. The calculator uses the offset from its generated layout; cut a new square before recalibrating.</p>
             <div class="tpl-calibration-fields">
               <label>Measured X (<span data-distance-unit-label>mm</span>)<input id="tplMeasuredKerfX" type="number" min="0" step="any" inputmode="decimal"></label>
               <label>Measured Y (<span data-distance-unit-label>mm</span>)<input id="tplMeasuredKerfY" type="number" min="0" step="any" inputmode="decimal"></label>

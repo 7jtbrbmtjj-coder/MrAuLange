@@ -83,7 +83,6 @@ const MDF_THEORY = {
 };
 const NEWTONS_PER_POUND_FORCE = 4.4482216152605;
 const INCHES_TO_MILLIMETERS = 25.4;
-const KERF_CALIBRATION_SIDE_IN = 10 / INCHES_TO_MILLIMETERS;
 const DISTANCE_UNIT_KEY = "trussDistanceUnits";
 let distanceUnit = "metric";
 try {
@@ -102,6 +101,12 @@ function fromDisplayDistance(value, unit = distanceUnit) {
 function distanceUnitLabel(unit = distanceUnit) {
   return unit === "metric" ? "mm" : "in";
 }
+function kerfCalibrationSideIn(unit = distanceUnit) {
+  return unit === "imperial" ? 0.5 : 10 / INCHES_TO_MILLIMETERS;
+}
+function kerfCalibrationDimensionLabel(unit = distanceUnit) {
+  return unit === "imperial" ? '1/2" × 1/2"' : "10 mm × 10 mm";
+}
 function distanceDigits(unit = distanceUnit) {
   return unit === "metric" ? 1 : 3;
 }
@@ -117,11 +122,26 @@ function formatDistanceWithUnit(inches, digits = distanceDigits()) {
 function formatDistanceInput(inches) {
   return formatDistance(inches, 3);
 }
+function kerfOffsetDigits() {
+  return distanceUnit === "metric" ? 2 : 4;
+}
+function formatKerfOffset(inches) {
+  return formatDistance(inches, kerfOffsetDigits());
+}
+function formatKerfOffsetWithUnit(inches) {
+  return `${formatKerfOffset(inches)} ${distanceUnitLabel()}`;
+}
 function setDistanceInput(input, inches, { min, max, step } = {}) {
   input.value = formatDistanceInput(inches);
   if (min !== undefined) input.min = formatDistanceInput(min);
   if (max !== undefined) input.max = formatDistanceInput(max);
   if (step !== undefined && step !== "any") input.step = formatDistanceInput(step);
+}
+function setKerfOffsetInput(input, inches, { min, max, step } = {}) {
+  input.value = formatKerfOffset(inches);
+  if (min !== undefined) input.min = formatKerfOffset(min);
+  if (max !== undefined) input.max = formatKerfOffset(max);
+  if (step !== undefined) input.step = step === "any" ? "any" : formatKerfOffset(step);
 }
 function setDistanceInputConstraints(input, { min, max, step } = {}) {
   if (min !== undefined) input.min = formatDistanceInput(min);

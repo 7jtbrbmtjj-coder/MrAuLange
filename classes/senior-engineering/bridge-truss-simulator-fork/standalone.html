@@ -1192,7 +1192,6 @@ const MDF_THEORY = {
 };
 const NEWTONS_PER_POUND_FORCE = 4.4482216152605;
 const INCHES_TO_MILLIMETERS = 25.4;
-const KERF_CALIBRATION_SIDE_IN = 10 / INCHES_TO_MILLIMETERS;
 const DISTANCE_UNIT_KEY = "trussDistanceUnits";
 let distanceUnit = "metric";
 try {
@@ -1211,6 +1210,12 @@ function fromDisplayDistance(value, unit = distanceUnit) {
 function distanceUnitLabel(unit = distanceUnit) {
   return unit === "metric" ? "mm" : "in";
 }
+function kerfCalibrationSideIn(unit = distanceUnit) {
+  return unit === "imperial" ? 0.5 : 10 / INCHES_TO_MILLIMETERS;
+}
+function kerfCalibrationDimensionLabel(unit = distanceUnit) {
+  return unit === "imperial" ? '1/2" × 1/2"' : "10 mm × 10 mm";
+}
 function distanceDigits(unit = distanceUnit) {
   return unit === "metric" ? 1 : 3;
 }
@@ -1226,11 +1231,26 @@ function formatDistanceWithUnit(inches, digits = distanceDigits()) {
 function formatDistanceInput(inches) {
   return formatDistance(inches, 3);
 }
+function kerfOffsetDigits() {
+  return distanceUnit === "metric" ? 2 : 4;
+}
+function formatKerfOffset(inches) {
+  return formatDistance(inches, kerfOffsetDigits());
+}
+function formatKerfOffsetWithUnit(inches) {
+  return `${formatKerfOffset(inches)} ${distanceUnitLabel()}`;
+}
 function setDistanceInput(input, inches, { min, max, step } = {}) {
   input.value = formatDistanceInput(inches);
   if (min !== undefined) input.min = formatDistanceInput(min);
   if (max !== undefined) input.max = formatDistanceInput(max);
   if (step !== undefined && step !== "any") input.step = formatDistanceInput(step);
+}
+function setKerfOffsetInput(input, inches, { min, max, step } = {}) {
+  input.value = formatKerfOffset(inches);
+  if (min !== undefined) input.min = formatKerfOffset(min);
+  if (max !== undefined) input.max = formatKerfOffset(max);
+  if (step !== undefined) input.step = step === "any" ? "any" : formatKerfOffset(step);
 }
 function setDistanceInputConstraints(input, { min, max, step } = {}) {
   if (min !== undefined) input.min = formatDistanceInput(min);
@@ -4180,7 +4200,14 @@ function buildBoardSVGString(board, isForExport = false) {
   </svg>`;
 }
 
+function setKerfCalibrationOutputOffset(boards) {
+  const calibrationPart = boards.flatMap(board => board.placed).find(item => item.testType === "kerf");
+  window.__kerfCalibrationCutOffset = calibrationPart?.kerfOffset ?? null;
+  window.__kerfCalibrationSideIn = calibrationPart?.length ?? null;
+}
+
 function downloadBoardSVG(board) {
+  setKerfCalibrationOutputOffset([board]);
   const svgText = buildBoardSVGString(board, true);
   const blob = new Blob([svgText], { type: "image/svg+xml;charset=utf-8" });
   const url = URL.createObjectURL(blob);
@@ -4304,7 +4331,7 @@ function renderCutLayoutModal() {
   schedulePreview();
   document.getElementById("boardCountLabel").textContent = state.settings.boardCount;
   const kerfSubtitle = state.settings.kerfOffset > 0
-    ? ` · ${formatDistanceWithUnit(state.settings.kerfOffset)} kerf offset per side`
+    ? ` · ${formatKerfOffsetWithUnit(state.settings.kerfOffset)} kerf offset per side`
     : "";
   document.getElementById("cutLayoutSubtitle").textContent = `${formatDistanceWithUnit(state.settings.sheetWidth)} × ${formatDistanceWithUnit(state.settings.sheetHeight)} sheets · Members, Cross-Supports, ${formatDistanceWithUnit(SPACER_OUTER_DIAM)} Spacers & Tapered Pins${kerfSubtitle}`;
   document.getElementById("layoutModeInput").value = state.settings.layoutMode;
@@ -4312,7 +4339,7 @@ function renderCutLayoutModal() {
   document.getElementById("partSpacingInput").disabled = state.settings.layoutMode === "shared-line";
   setDistanceInput(document.getElementById("sheetWidthInput"), state.settings.sheetWidth, DISTANCE_SETTING_SPECS.sheetWidth);
   setDistanceInput(document.getElementById("sheetHeightInput"), state.settings.sheetHeight, DISTANCE_SETTING_SPECS.sheetHeight);
-  setDistanceInput(document.getElementById("kerfOffsetInput"), state.settings.kerfOffset, DISTANCE_SETTING_SPECS.kerfOffset);
+  setKerfOffsetInput(document.getElementById("kerfOffsetInput"), state.settings.kerfOffset, DISTANCE_SETTING_SPECS.kerfOffset);
   const container = document.getElementById("boardsContainer");
   const { parts, jointCount, spacerCount, pinCount, boards, unplaced, oversized, isTestLayout } = LayoutCache.get();
   if (parts.length === 0) {
@@ -4809,7 +4836,7 @@ document.getElementById("partSpacingInput").addEventListener("change", e => {
 });
 document.getElementById("kerfOffsetInput").addEventListener("change", e => {
   state.settings.kerfOffset = Math.min(DISTANCE_SETTING_SPECS.kerfOffset.max, Math.max(0, fromDisplayDistance(e.target.value) || 0));
-  setDistanceInput(e.target, state.settings.kerfOffset, DISTANCE_SETTING_SPECS.kerfOffset);
+  setKerfOffsetInput(e.target, state.settings.kerfOffset, DISTANCE_SETTING_SPECS.kerfOffset);
   renderCutLayoutModal();
 });
 document.getElementById("layoutModeInput").addEventListener("change", e => {
@@ -4820,6 +4847,7 @@ document.getElementById("layoutModeInput").addEventListener("change", e => {
   renderCutLayoutModal();
 });
 document.getElementById("printSheetsBtn").addEventListener("click", () => {
+  setKerfCalibrationOutputOffset(LayoutCache.get().boards);
   window.print();
 });
 
@@ -4968,7 +4996,8 @@ function refreshSettingInputs() {
     if (!el) continue;
     if (el.type === "checkbox") el.checked = Boolean(state.settings[key]);
     else if (DISTANCE_SETTING_SPECS[key]) {
-      setDistanceInput(el, state.settings[key], DISTANCE_SETTING_SPECS[key]);
+      if (key === "kerfOffset") setKerfOffsetInput(el, state.settings[key], DISTANCE_SETTING_SPECS[key]);
+      else setDistanceInput(el, state.settings[key], DISTANCE_SETTING_SPECS[key]);
     } else el.value = state.settings[key];
   }
   setDistanceInput(document.getElementById("bridgeWidthInput"), state.settings.sideGap, DISTANCE_SETTING_SPECS.sideGap);
@@ -5524,7 +5553,7 @@ solveAndUpdate();
           <div class="tpl-total"><span>Total pieces</span><strong id="tplTotal">0</strong></div>
           <section class="tpl-calibration" aria-labelledby="tplCalibrationTitle">
             <h4 id="tplCalibrationTitle">Kerf Offset Calibration</h4>
-            <p>Measure the square plug that falls out, not the opening left in the sheet. Enter its X and Y dimensions. The calculator averages them and adjusts the current per-side offset.</p>
+            <p id="tplKerfCalibrationHelp">Measure the square plug that falls out, not the opening left in the sheet. Enter its X and Y dimensions. The calculator uses the offset from its generated layout; cut a new square before recalibrating.</p>
             <div class="tpl-calibration-fields">
               <label>Measured X (<span data-distance-unit-label>mm</span>)<input id="tplMeasuredKerfX" type="number" min="0" step="any" inputmode="decimal"></label>
               <label>Measured Y (<span data-distance-unit-label>mm</span>)<input id="tplMeasuredKerfY" type="number" min="0" step="any" inputmode="decimal"></label>
@@ -5549,14 +5578,19 @@ solveAndUpdate();
     function formattedTestSpecs(){
       const td=state.testData, specs=[];
       const tensionDimensions=TEST_SPECIMEN_DIMENSIONS.tension;
-      specs.push({group:'Kerf Calibration',id:'kerf10',title:'10 mm × 10 mm calibration square',sub:'Measure the square plug that falls out',kind:'kerf',qty:1});
+      const calibrationSide=kerfCalibrationSideIn(),calibrationLabel=kerfCalibrationDimensionLabel();
+      specs.push({group:'Kerf Calibration',id:'kerfSquare',title:`${calibrationLabel} calibration square`,sub:'Measure the square plug that falls out',kind:'kerf',qty:1,calibrationLabel});
       td.tension.widths.forEach(w=>specs.push({group:'Tension',id:`t${String(w).replace('.','p')}`,title:`${formatDistanceWithUnit(Number(w))} coupon`,sub:Number(w)>=tensionDimensions.endWidthIn?'Plain strip tension test':'Dogbone tension coupon',kind:'tension',a:Number(w),qty:3,hasData:(td.tension.trials[String(w)]||[]).length>0}));
       td.compression.lengths.forEach(L=>td.compression.widths.forEach(w=>specs.push({group:'Compression',id:`c${String(L).replace('.','p')}x${String(w).replace('.','p')}`,title:`${formatDistanceWithUnit(Number(L))} × ${formatDistanceWithUnit(Number(w))}`,sub:'Compression column',kind:'compression',a:Number(L),b:Number(w),qty:3,hasData:(td.compression.trials[`${L}|${w}`]||[]).length>0})));
       td.hole.offsets.forEach(o=>{const distance=holeToEdgeDistanceFromCenterOffset(Number(o));specs.push({group:'Hole Tear-Out',id:`h${String(distance).replace('.','p')}`,title:`${formatDistanceWithUnit(distance)} hole-to-edge distance`,sub:`${formatDistanceWithUnit(MEMBER_HOLE_DIAM_IN)} hole diameter`,kind:'hole',a:Number(o),qty:3,hasData:(td.hole.trials[String(o)]||[]).length>0})});
       return specs;
     }
     let specs=[];
-    const preview=s=>s.kind==='kerf'?`<svg viewBox="0 0 200 120"><rect x="65" y="15" width="70" height="70" fill="none" stroke="black" stroke-width="2"/><text x="100" y="108" text-anchor="middle" font-size="10">10 mm × 10 mm</text></svg>`:s.kind==='tension'?generateTensionTestSvg(s.a):s.kind==='compression'?generateCompressionTestSvg(s.a,s.b):generateHoleTearoutSvg(s.a);
+    const preview=s=>s.kind==='kerf'?`<svg viewBox="0 0 200 120"><rect x="65" y="15" width="70" height="70" fill="none" stroke="black" stroke-width="2"/><text x="100" y="108" text-anchor="middle" font-size="10">${s.calibrationLabel}</text></svg>`:s.kind==='tension'?generateTensionTestSvg(s.a):s.kind==='compression'?generateCompressionTestSvg(s.a,s.b):generateHoleTearoutSvg(s.a);
+    function updateKerfCalibrationHelp(){
+      const unit=distanceUnit==='imperial'?'inches':'millimeters',dimension=kerfCalibrationDimensionLabel();
+      document.getElementById('tplKerfCalibrationHelp').textContent=`Measure the ${dimension} square plug that falls out, not the opening left in the sheet. Enter its X and Y dimensions in ${unit}. The calculator uses the offset from its generated layout; cut a new square before recalibrating.`;
+    }
     function renderSpecCards(){
       specs=formattedTestSpecs(); groups.innerHTML='';
       [...new Set(specs.map(s=>s.group))].forEach(name=>{
@@ -5573,7 +5607,7 @@ solveAndUpdate();
     const selected=()=>specs.flatMap(s=>{const card=groups.querySelector(`[data-id="${s.id}"]`),on=card.querySelector('.tpl-select').checked,q=Math.min(200,Math.max(1,parseInt(card.querySelector('.tpl-qty').value)||1));card.querySelector('.tpl-qty').value=q;return on?[{...s,q}]:[]});
     function update(){const list=selected(),box=document.getElementById('tplQueue');box.innerHTML=list.length?list.map(s=>`<div class="tpl-queue-item"><span>${s.title}</span><strong>${s.q}</strong></div>`).join(''):'<div class="tpl-empty">No specimens selected.</div>';document.getElementById('tplTotal').textContent=list.reduce((n,s)=>n+s.q,0)}
     groups.addEventListener('input',update);
-    document.getElementById('testPieceLayoutBtn').addEventListener('click',()=>{renderSpecCards();modal.classList.add('open');update()});
+    document.getElementById('testPieceLayoutBtn').addEventListener('click',()=>{updateDistanceUnitLabels();renderSpecCards();updateKerfCalibrationHelp();modal.classList.add('open');update()});
     const close=()=>modal.classList.remove('open');document.getElementById('tplClose').addEventListener('click',close);modal.addEventListener('click',e=>{if(e.target===modal)close()});
     window.addEventListener('keydown',e=>{if(e.key==='Escape'&&modal.classList.contains('open'))close()});
     document.getElementById('tplClear').addEventListener('click',()=>{groups.querySelectorAll('.tpl-select').forEach(x=>x.checked=false);update()});
@@ -5582,12 +5616,17 @@ solveAndUpdate();
     document.getElementById('tplExportSvg').addEventListener('click',downloadSvg);
     document.getElementById('tplOpenLayout').addEventListener('click',()=>{
       const list=selected(); if(!list.length){alert('Select at least one specimen.');return}
+      const calibrationSide=kerfCalibrationSideIn();
+      if(list.some(s=>s.kind==='kerf')){
+        window.__kerfCalibrationCutOffset=state.settings.kerfOffset;
+        window.__kerfCalibrationSideIn=calibrationSide;
+      }
       const parts=[];
       const shortNum=v=>{let t=String(Number(v));if(t.startsWith('0.'))t=t.slice(2);return t.replace('.','');};
-      const shortCode=s=>s.kind==='kerf'?'K10':s.kind==='compression'?`c${shortNum(s.a)}${shortNum(s.b)}`:s.kind==='tension'?`t${shortNum(s.a)}`:`h${shortNum(s.a)}`;
+      const shortCode=s=>s.kind==='kerf'?(distanceUnit==='imperial'?'K05':'K10'):s.kind==='compression'?`c${shortNum(s.a)}${shortNum(s.b)}`:s.kind==='tension'?`t${shortNum(s.a)}`:`h${shortNum(s.a)}`;
       list.forEach(s=>{const label=shortCode(s);for(let i=0;i<s.q;i++){
         if(s.kind==='kerf'){
-          const side=KERF_CALIBRATION_SIDE_IN;
+          const side=calibrationSide;
           parts.push({kind:'test',testType:'kerf',label,length:side,width:side,endExtension:0,bodyWidth:side,profile:[[0,side/2],[side,side/2]],holeOffset:null});
         } else if(s.kind==='compression'){
           // Plain rectangular column, exactly as shown in the compression preview.
@@ -5623,15 +5662,20 @@ solveAndUpdate();
         status.textContent='Enter positive measured dimensions for both sides.';
         return;
       }
+      if(!Number.isFinite(window.__kerfCalibrationCutOffset)||!Number.isFinite(window.__kerfCalibrationSideIn)){
+        status.textContent='Select the calibration square and generate its cut layout before applying measurements.';
+        return;
+      }
       const measuredAverage=(measuredX+measuredY)/2;
-      const proposed=state.settings.kerfOffset+(KERF_CALIBRATION_SIDE_IN-measuredAverage)/2;
+      const proposed=window.__kerfCalibrationCutOffset+(window.__kerfCalibrationSideIn-measuredAverage)/2;
       const limits=DISTANCE_SETTING_SPECS.kerfOffset;
-      const applied=Math.min(limits.max,Math.max(limits.min,proposed));
+      const rounded=fromDisplayDistance(Number(toDisplayDistance(proposed,"metric").toFixed(2)),"metric");
+      const applied=Math.min(limits.max,Math.max(limits.min,rounded));
       const input=document.getElementById('kerfOffsetInput');
-      setDistanceInput(input,applied,limits);
+      setKerfOffsetInput(input,applied,limits);
       input.dispatchEvent(new Event('change',{bubbles:true}));
-      const clamped=applied!==proposed;
-      status.textContent=`Measured average: ${formatDistanceWithUnit(measuredAverage)}. ${clamped?'Calculated value was outside the supported range; ':''}Per-side kerf offset ${clamped?'clamped and ':''}set to ${formatDistanceWithUnit(applied)}.`;
+      const clamped=applied!==rounded||proposed<limits.min||proposed>limits.max;
+      status.textContent=`Measured average: ${formatKerfOffsetWithUnit(measuredAverage)}. ${clamped?'Calculated value was outside the supported range; ':''}Per-side kerf offset ${clamped?'clamped and ':''}set to ${formatKerfOffsetWithUnit(applied)}.`;
     });
     document.getElementById('tplPreview').addEventListener('click',()=>{const svg=buildSheetSvg();if(!svg)return;const win=window.open('','_blank');if(!win){alert('Allow pop-ups to print the specimen sheet.');return}win.document.write(`<title>Test Material Specimens</title><style>body{margin:0}svg{width:100%;height:auto}@media print{@page{margin:.25in}}</style>${svg}<script>onload=()=>print()<\/script>`);win.document.close()});
     renderSpecCards(); update();

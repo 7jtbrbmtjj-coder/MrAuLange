@@ -548,6 +548,7 @@ document.getElementById("kerfOffsetInput").addEventListener("change", e => {
 document.getElementById("gramsPerCm2Input").addEventListener("change", e => {
   state.settings.gramsPerCm2 = Math.max(0, Number(e.target.value) || 0);
   e.target.value = state.settings.gramsPerCm2 || "";
+  renderBridgeWeightStatus();
   renderCutLayoutModal();
 });
 document.getElementById("layoutModeInput").addEventListener("change", e => {

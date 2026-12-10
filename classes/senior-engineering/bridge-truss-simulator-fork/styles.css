@@ -180,6 +180,9 @@
       font-size: 12px;
       max-width: 100%;
     }
+    .weight-banner {
+      color: var(--text-muted);
+    }
     .canvas-legend {
       width: min(220px, 100%);
       font-size: 10px;

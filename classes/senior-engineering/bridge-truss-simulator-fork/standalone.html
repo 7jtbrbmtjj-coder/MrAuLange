@@ -187,6 +187,9 @@
       font-size: 12px;
       max-width: 100%;
     }
+    .weight-banner {
+      color: var(--text-muted);
+    }
     .canvas-legend {
       width: min(220px, 100%);
       font-size: 10px;
@@ -912,6 +915,7 @@
       <canvas id="trussCanvas" width="1350" height="701"></canvas>
       <div class="canvas-status-stack">
         <div class="status-banner status-warn" id="solverStatus">Add at least 2 nodes and 1 member.</div>
+        <div class="status-banner weight-banner" id="bridgeWeightStatus" role="status" aria-live="polite" hidden></div>
         <details class="canvas-legend">
           <summary>Force Vibrancy Legend</summary>
           <div class="card legend-scale">
@@ -2863,6 +2867,7 @@ function draw() {
 function renderSolverStatus() {
   const statusEl = document.getElementById("solverStatus");
   statusEl.textContent = state.solver.message;
+  renderBridgeWeightStatus();
   if (!state.solver.valid) {
     statusEl.className = "status-banner status-warn";
   } else if (state.solver.failedMembers.length > 0) {
@@ -2872,6 +2877,21 @@ function renderSolverStatus() {
   } else {
     statusEl.className = "status-banner status-ok";
   }
+}
+
+function renderBridgeWeightStatus() {
+  const weightEl = document.getElementById("bridgeWeightStatus");
+  if (!weightEl) return;
+  const { parts, isTestLayout } = buildAllCutParts();
+  if (isTestLayout || parts.length === 0) {
+    weightEl.hidden = true;
+    return;
+  }
+  const gramsPerCm2 = Number(state.settings.gramsPerCm2);
+  weightEl.textContent = gramsPerCm2 > 0
+    ? `Estimated weight: ${estimateBridgeWeightGrams(parts).toFixed(1)} g (kerf not subtracted)`
+    : "Estimated weight: enter material g/cm² in Cut Layout.";
+  weightEl.hidden = false;
 }
 
 function renderForceTable() {
@@ -5004,6 +5024,7 @@ document.getElementById("kerfOffsetInput").addEventListener("change", e => {
 document.getElementById("gramsPerCm2Input").addEventListener("change", e => {
   state.settings.gramsPerCm2 = Math.max(0, Number(e.target.value) || 0);
   e.target.value = state.settings.gramsPerCm2 || "";
+  renderBridgeWeightStatus();
   renderCutLayoutModal();
 });
 document.getElementById("layoutModeInput").addEventListener("change", e => {

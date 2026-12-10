@@ -265,6 +265,7 @@ function draw() {
 function renderSolverStatus() {
   const statusEl = document.getElementById("solverStatus");
   statusEl.textContent = state.solver.message;
+  renderBridgeWeightStatus();
   if (!state.solver.valid) {
     statusEl.className = "status-banner status-warn";
   } else if (state.solver.failedMembers.length > 0) {
@@ -274,6 +275,21 @@ function renderSolverStatus() {
   } else {
     statusEl.className = "status-banner status-ok";
   }
+}
+
+function renderBridgeWeightStatus() {
+  const weightEl = document.getElementById("bridgeWeightStatus");
+  if (!weightEl) return;
+  const { parts, isTestLayout } = buildAllCutParts();
+  if (isTestLayout || parts.length === 0) {
+    weightEl.hidden = true;
+    return;
+  }
+  const gramsPerCm2 = Number(state.settings.gramsPerCm2);
+  weightEl.textContent = gramsPerCm2 > 0
+    ? `Estimated weight: ${estimateBridgeWeightGrams(parts).toFixed(1)} g (kerf not subtracted)`
+    : "Estimated weight: enter material g/cm² in Cut Layout.";
+  weightEl.hidden = false;
 }
 
 function renderForceTable() {

@@ -226,6 +226,10 @@
           Kerf Offset (<span data-distance-unit-label>mm</span>):
           <input type="number" id="kerfOffsetInput" step="any" min="0" max="1" value="0" title="Per-side offset applied to cut contours and packing; zero disables compensation">
         </label>
+        <label>
+          Material (g/cm²):
+          <input type="number" id="gramsPerCm2Input" step="any" min="0" value="" placeholder="0" title="Mass of the sheet material per square centimetre; used to estimate bridge weight">
+        </label>
         <label title="Choose whether parts keep the selected spacing or share coincident cut lines">
           Layout Mode:
           <select id="layoutModeInput">

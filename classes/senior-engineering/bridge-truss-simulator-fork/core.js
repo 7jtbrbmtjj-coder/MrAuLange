@@ -244,6 +244,7 @@ const state = {
     sheetHeight: DEFAULT_SHEET_HEIGHT_IN,
     partSpacing: 0.0625,
     kerfOffset: 0,
+    gramsPerCm2: 0,
     layoutMode: "no-overlap"
   },
   ui: {

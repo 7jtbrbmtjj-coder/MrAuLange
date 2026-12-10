@@ -1010,6 +1010,10 @@
           Kerf Offset (<span data-distance-unit-label>mm</span>):
           <input type="number" id="kerfOffsetInput" step="any" min="0" max="1" value="0" title="Per-side offset applied to cut contours and packing; zero disables compensation">
         </label>
+        <label>
+          Material (g/cm²):
+          <input type="number" id="gramsPerCm2Input" step="any" min="0" value="" placeholder="0" title="Mass of the sheet material per square centimetre; used to estimate bridge weight">
+        </label>
         <label title="Choose whether parts keep the selected spacing or share coincident cut lines">
           Layout Mode:
           <select id="layoutModeInput">
@@ -1118,7 +1122,7 @@ const MEMBER_HOLE_DIAM_IN = 0.30;
 const MEMBER_HOLE_RADIUS_IN = MEMBER_HOLE_DIAM_IN / 2;
 const HOLE_RADIUS_IN = MEMBER_HOLE_RADIUS_IN;
 const CROSS_CENTER_W = 0.5;
-const CROSS_TENON_W = 0.28;
+const CROSS_TENON_W = 0.25;
 const CROSS_PIN_SLOT_WIDTH = 0.125;
 const CROSS_PIN_SLOT_LENGTH = 0.2;
 const CROSS_PIN_SLOT_R = CROSS_PIN_SLOT_WIDTH / 2;
@@ -1356,6 +1360,7 @@ const state = {
     sheetHeight: DEFAULT_SHEET_HEIGHT_IN,
     partSpacing: 0.0625,
     kerfOffset: 0,
+    gramsPerCm2: 0,
     layoutMode: "no-overlap"
   },
   ui: {
@@ -3624,6 +3629,32 @@ function buildAllCutParts() {
   return { parts, jointCount: joints.length, spacerCount: totalSpacers, pinCount: joints.length * 2 };
 }
 
+const IN2_TO_CM2 = 6.4516;
+function polygonArea(pts) {
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length];
+    a += x1 * y2 - x2 * y1;
+  }
+  return Math.abs(a) / 2;
+}
+// Net material area (in²) of every cut part: outline minus holes and slots. Ignores kerf.
+function totalPartAreaIn2(parts) {
+  const holeA = Math.PI * MEMBER_HOLE_RADIUS_IN ** 2;
+  const slotA = CROSS_PIN_SLOT_LENGTH * CROSS_PIN_SLOT_WIDTH - (4 - Math.PI) * CROSS_PIN_SLOT_R ** 2;
+  let area = 0;
+  for (const p of parts) {
+    area += polygonArea(partOutlinePoints(p, false));
+    if (p.kind === "member") area -= 2 * holeA;
+    else if (p.kind === "spacer") area -= holeA;
+    else if (p.kind === "cross") area -= 2 * slotA;
+  }
+  return area;
+}
+function estimateBridgeWeightGrams(parts) {
+  return totalPartAreaIn2(parts) * IN2_TO_CM2 * (Number(state.settings.gramsPerCm2) || 0);
+}
+
 function packPartsOnBoards(parts, boardCount, spacing) {
   const SHEET_W = Math.max(1, Number(state.settings.sheetWidth) || DEFAULT_SHEET_WIDTH_IN);
   const SHEET_H = Math.max(1, Number(state.settings.sheetHeight) || DEFAULT_SHEET_HEIGHT_IN);
@@ -4371,6 +4402,8 @@ function renderCutLayoutModal() {
     : "";
   document.getElementById("cutLayoutSubtitle").textContent = `${formatDistanceWithUnit(state.settings.sheetWidth)} × ${formatDistanceWithUnit(state.settings.sheetHeight)} sheets · Members, Cross-Supports, ${formatDistanceWithUnit(SPACER_OUTER_DIAM)} Spacers & Tapered Pins${kerfSubtitle}`;
   document.getElementById("layoutModeInput").value = state.settings.layoutMode;
+  const gramsInput = document.getElementById("gramsPerCm2Input");
+  if (document.activeElement !== gramsInput) gramsInput.value = state.settings.gramsPerCm2 || "";
   setDistanceInput(document.getElementById("partSpacingInput"), state.settings.layoutMode === "shared-line" ? 0 : state.settings.partSpacing, DISTANCE_SETTING_SPECS.partSpacing);
   document.getElementById("partSpacingInput").disabled = state.settings.layoutMode === "shared-line";
   setDistanceInput(document.getElementById("sheetWidthInput"), state.settings.sheetWidth, DISTANCE_SETTING_SPECS.sheetWidth);
@@ -4395,6 +4428,11 @@ function renderCutLayoutModal() {
       ? `${parts.length} test pieces`
       : `${parts.length} pieces (${state.members.length * 2} members w/ ${formatDistanceWithUnit(MEMBER_HOLE_DIAM_IN)} holes, ${jointCount} cross-supports w/ ${formatDistanceWithUnit(CROSS_PIN_SLOT_WIDTH)} × ${formatDistanceWithUnit(CROSS_PIN_SLOT_LENGTH)} pin slots, ${spacerCount} ${formatDistanceWithUnit(SPACER_OUTER_DIAM)} spacers, ${pinCount} tapered pins)`;
     alertHtml = `<div class="cut-alert ok">All <strong>${pieceSummary}</strong> fit onto <strong>${state.settings.boardCount}</strong> ${formatDistanceWithUnit(state.settings.sheetWidth)} × ${formatDistanceWithUnit(state.settings.sheetHeight)} board(s).</div>`;
+  }
+  if (!isTestLayout) {
+    alertHtml += state.settings.gramsPerCm2 > 0
+      ? `<div class="cut-alert ok">Estimated bridge weight: <strong>${estimateBridgeWeightGrams(parts).toFixed(1)} g</strong> (all ${parts.length} pieces, kerf not subtracted)</div>`
+      : `<div class="cut-alert">Enter the material's g/cm² to see an estimated bridge weight.</div>`;
   }
   const boardsHtml = boards.map(b => `
     <div class="board-card">
@@ -4963,6 +5001,11 @@ document.getElementById("kerfOffsetInput").addEventListener("change", e => {
   setKerfOffsetInput(e.target, state.settings.kerfOffset, DISTANCE_SETTING_SPECS.kerfOffset);
   renderCutLayoutModal();
 });
+document.getElementById("gramsPerCm2Input").addEventListener("change", e => {
+  state.settings.gramsPerCm2 = Math.max(0, Number(e.target.value) || 0);
+  e.target.value = state.settings.gramsPerCm2 || "";
+  renderCutLayoutModal();
+});
 document.getElementById("layoutModeInput").addEventListener("change", e => {
   state.settings.layoutMode = e.target.value === "shared-line" ? "shared-line" : "no-overlap";
   const spacingInput = document.getElementById("partSpacingInput");
@@ -4992,6 +5035,7 @@ const SETTING_INPUTS = {
   defaultCompressiveN: "defCompressive",
   partSpacing: "partSpacingInput",
   kerfOffset: "kerfOffsetInput",
+  gramsPerCm2: "gramsPerCm2Input",
   layoutMode: "layoutModeInput",
   sheetWidth: "sheetWidthInput",
   sheetHeight: "sheetHeightInput"
@@ -5122,7 +5166,8 @@ function refreshSettingInputs() {
     else if (DISTANCE_SETTING_SPECS[key]) {
       if (key === "kerfOffset") setKerfOffsetInput(el, state.settings[key], DISTANCE_SETTING_SPECS[key]);
       else setDistanceInput(el, state.settings[key], DISTANCE_SETTING_SPECS[key]);
-    } else el.value = state.settings[key];
+    } else if (key === "gramsPerCm2") el.value = state.settings[key] || "";
+    else el.value = state.settings[key];
   }
   setDistanceInput(document.getElementById("bridgeWidthInput"), state.settings.sideGap, DISTANCE_SETTING_SPECS.sideGap);
   const v3GapEl = document.getElementById("v3Gap");
@@ -5188,6 +5233,7 @@ function loadDesign(text) {
   nextSettings.boardCount = Math.max(1, Math.round(nextSettings.boardCount));
   nextSettings.partSpacing = Math.min(1, Math.max(0, Number(nextSettings.partSpacing) || 0));
   nextSettings.kerfOffset = Math.min(DISTANCE_SETTING_SPECS.kerfOffset.max, Math.max(0, Number(nextSettings.kerfOffset) || 0));
+  nextSettings.gramsPerCm2 = Math.max(0, Number(nextSettings.gramsPerCm2) || 0);
   if (!["no-overlap", "shared-line"].includes(nextSettings.layoutMode)) nextSettings.layoutMode = "no-overlap";
   nextSettings.sheetWidth = Math.min(96, Math.max(1, Number(nextSettings.sheetWidth) || DEFAULT_SHEET_WIDTH_IN));
   nextSettings.sheetHeight = Math.min(96, Math.max(1, Number(nextSettings.sheetHeight) || DEFAULT_SHEET_HEIGHT_IN));

@@ -53,6 +53,32 @@ function buildAllCutParts() {
   return { parts, jointCount: joints.length, spacerCount: totalSpacers, pinCount: joints.length * 2 };
 }
 
+const IN2_TO_CM2 = 6.4516;
+function polygonArea(pts) {
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length];
+    a += x1 * y2 - x2 * y1;
+  }
+  return Math.abs(a) / 2;
+}
+// Net material area (in²) of every cut part: outline minus holes and slots. Ignores kerf.
+function totalPartAreaIn2(parts) {
+  const holeA = Math.PI * MEMBER_HOLE_RADIUS_IN ** 2;
+  const slotA = CROSS_PIN_SLOT_LENGTH * CROSS_PIN_SLOT_WIDTH - (4 - Math.PI) * CROSS_PIN_SLOT_R ** 2;
+  let area = 0;
+  for (const p of parts) {
+    area += polygonArea(partOutlinePoints(p, false));
+    if (p.kind === "member") area -= 2 * holeA;
+    else if (p.kind === "spacer") area -= holeA;
+    else if (p.kind === "cross") area -= 2 * slotA;
+  }
+  return area;
+}
+function estimateBridgeWeightGrams(parts) {
+  return totalPartAreaIn2(parts) * IN2_TO_CM2 * (Number(state.settings.gramsPerCm2) || 0);
+}
+
 function packPartsOnBoards(parts, boardCount, spacing) {
   const SHEET_W = Math.max(1, Number(state.settings.sheetWidth) || DEFAULT_SHEET_WIDTH_IN);
   const SHEET_H = Math.max(1, Number(state.settings.sheetHeight) || DEFAULT_SHEET_HEIGHT_IN);
@@ -800,6 +826,8 @@ function renderCutLayoutModal() {
     : "";
   document.getElementById("cutLayoutSubtitle").textContent = `${formatDistanceWithUnit(state.settings.sheetWidth)} × ${formatDistanceWithUnit(state.settings.sheetHeight)} sheets · Members, Cross-Supports, ${formatDistanceWithUnit(SPACER_OUTER_DIAM)} Spacers & Tapered Pins${kerfSubtitle}`;
   document.getElementById("layoutModeInput").value = state.settings.layoutMode;
+  const gramsInput = document.getElementById("gramsPerCm2Input");
+  if (document.activeElement !== gramsInput) gramsInput.value = state.settings.gramsPerCm2 || "";
   setDistanceInput(document.getElementById("partSpacingInput"), state.settings.layoutMode === "shared-line" ? 0 : state.settings.partSpacing, DISTANCE_SETTING_SPECS.partSpacing);
   document.getElementById("partSpacingInput").disabled = state.settings.layoutMode === "shared-line";
   setDistanceInput(document.getElementById("sheetWidthInput"), state.settings.sheetWidth, DISTANCE_SETTING_SPECS.sheetWidth);
@@ -824,6 +852,11 @@ function renderCutLayoutModal() {
       ? `${parts.length} test pieces`
       : `${parts.length} pieces (${state.members.length * 2} members w/ ${formatDistanceWithUnit(MEMBER_HOLE_DIAM_IN)} holes, ${jointCount} cross-supports w/ ${formatDistanceWithUnit(CROSS_PIN_SLOT_WIDTH)} × ${formatDistanceWithUnit(CROSS_PIN_SLOT_LENGTH)} pin slots, ${spacerCount} ${formatDistanceWithUnit(SPACER_OUTER_DIAM)} spacers, ${pinCount} tapered pins)`;
     alertHtml = `<div class="cut-alert ok">All <strong>${pieceSummary}</strong> fit onto <strong>${state.settings.boardCount}</strong> ${formatDistanceWithUnit(state.settings.sheetWidth)} × ${formatDistanceWithUnit(state.settings.sheetHeight)} board(s).</div>`;
+  }
+  if (!isTestLayout) {
+    alertHtml += state.settings.gramsPerCm2 > 0
+      ? `<div class="cut-alert ok">Estimated bridge weight: <strong>${estimateBridgeWeightGrams(parts).toFixed(1)} g</strong> (all ${parts.length} pieces, kerf not subtracted)</div>`
+      : `<div class="cut-alert">Enter the material's g/cm² to see an estimated bridge weight.</div>`;
   }
   const boardsHtml = boards.map(b => `
     <div class="board-card">

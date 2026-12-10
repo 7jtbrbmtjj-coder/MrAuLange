@@ -545,6 +545,11 @@ document.getElementById("kerfOffsetInput").addEventListener("change", e => {
   setKerfOffsetInput(e.target, state.settings.kerfOffset, DISTANCE_SETTING_SPECS.kerfOffset);
   renderCutLayoutModal();
 });
+document.getElementById("gramsPerCm2Input").addEventListener("change", e => {
+  state.settings.gramsPerCm2 = Math.max(0, Number(e.target.value) || 0);
+  e.target.value = state.settings.gramsPerCm2 || "";
+  renderCutLayoutModal();
+});
 document.getElementById("layoutModeInput").addEventListener("change", e => {
   state.settings.layoutMode = e.target.value === "shared-line" ? "shared-line" : "no-overlap";
   const spacingInput = document.getElementById("partSpacingInput");
@@ -574,6 +579,7 @@ const SETTING_INPUTS = {
   defaultCompressiveN: "defCompressive",
   partSpacing: "partSpacingInput",
   kerfOffset: "kerfOffsetInput",
+  gramsPerCm2: "gramsPerCm2Input",
   layoutMode: "layoutModeInput",
   sheetWidth: "sheetWidthInput",
   sheetHeight: "sheetHeightInput"

@@ -55,7 +55,8 @@ function refreshSettingInputs() {
     else if (DISTANCE_SETTING_SPECS[key]) {
       if (key === "kerfOffset") setKerfOffsetInput(el, state.settings[key], DISTANCE_SETTING_SPECS[key]);
       else setDistanceInput(el, state.settings[key], DISTANCE_SETTING_SPECS[key]);
-    } else el.value = state.settings[key];
+    } else if (key === "gramsPerCm2") el.value = state.settings[key] || "";
+    else el.value = state.settings[key];
   }
   setDistanceInput(document.getElementById("bridgeWidthInput"), state.settings.sideGap, DISTANCE_SETTING_SPECS.sideGap);
   const v3GapEl = document.getElementById("v3Gap");
@@ -121,6 +122,7 @@ function loadDesign(text) {
   nextSettings.boardCount = Math.max(1, Math.round(nextSettings.boardCount));
   nextSettings.partSpacing = Math.min(1, Math.max(0, Number(nextSettings.partSpacing) || 0));
   nextSettings.kerfOffset = Math.min(DISTANCE_SETTING_SPECS.kerfOffset.max, Math.max(0, Number(nextSettings.kerfOffset) || 0));
+  nextSettings.gramsPerCm2 = Math.max(0, Number(nextSettings.gramsPerCm2) || 0);
   if (!["no-overlap", "shared-line"].includes(nextSettings.layoutMode)) nextSettings.layoutMode = "no-overlap";
   nextSettings.sheetWidth = Math.min(96, Math.max(1, Number(nextSettings.sheetWidth) || DEFAULT_SHEET_WIDTH_IN));
   nextSettings.sheetHeight = Math.min(96, Math.max(1, Number(nextSettings.sheetHeight) || DEFAULT_SHEET_HEIGHT_IN));

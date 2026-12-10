@@ -75,13 +75,6 @@ function holeToEdgeDistanceFromCenterOffset(centerOffsetIn) {
 function centerOffsetFromHoleToEdgeDistance(distanceIn) {
   return distanceIn + MEMBER_HOLE_RADIUS_IN;
 }
-const MDF_THEORY = {
-  elasticModulusPsi: 500000,
-  compressiveStrengthPsi: 1500,
-  tensileStrengthPsi: 1500,
-  holeShearStrengthPsi: 500
-};
-const NEWTONS_PER_POUND_FORCE = 4.4482216152605;
 const INCHES_TO_MILLIMETERS = 25.4;
 const DISTANCE_UNIT_KEY = "trussDistanceUnits";
 let distanceUnit = "metric";
@@ -199,50 +192,19 @@ function setDistanceUnit(unit) {
 }
 
 function createDefaultTestData() {
-  const lengths = [...TEST_SPECIMEN_DIMENSIONS.compression.defaultLengthsIn];
-  const widths = [...TEST_SPECIMEN_DIMENSIONS.compression.defaultWidthsIn];
-  const offsets = [...TEST_SPECIMEN_DIMENSIONS.hole.defaultCenterOffsetsIn];
-  const note = {
-    compression: "[THEORETICAL MDF] Pinned-end weak-axis Euler buckling (E=500 ksi); not tested.",
-    tension: "[THEORETICAL MDF] Assumed 1,500 psi tensile strength; not tested.",
-    hole: "[THEORETICAL MDF] Assumed 500 psi shear strength; not tested."
-  };
-  const compressionTrials = {};
-  for (const length of lengths) {
-    for (const width of widths) {
-      const secondMoment = width * SHEET_THICKNESS ** 3 / 12;
-      const bucklingLoadLbf = Math.PI ** 2 * MDF_THEORY.elasticModulusPsi * secondMoment / length ** 2;
-      const crushingLoadLbf = MDF_THEORY.compressiveStrengthPsi * width * SHEET_THICKNESS;
-      const loadN = Math.round(Math.min(bucklingLoadLbf, crushingLoadLbf) * NEWTONS_PER_POUND_FORCE);
-      compressionTrials[`${length}|${width}`] = [{ loadN, note: note.compression }];
-    }
-  }
-  const holeTrials = {};
-  for (const offset of offsets) {
-    const shearArea = 2 * (offset - HOLE_RADIUS_IN) * SHEET_THICKNESS;
-    const loadN = Math.round(MDF_THEORY.holeShearStrengthPsi * shearArea * NEWTONS_PER_POUND_FORCE);
-    holeTrials[String(offset)] = [{ loadN, how: "Tore out end", note: note.hole }];
-  }
-  const tensionWidths = [...TEST_SPECIMEN_DIMENSIONS.tension.defaultWidthsIn];
-  const tensionTrials = {};
-  for (const width of tensionWidths) {
-    const area = width * SHEET_THICKNESS;
-    const loadN = Math.round(MDF_THEORY.tensileStrengthPsi * area * NEWTONS_PER_POUND_FORCE);
-    tensionTrials[String(width)] = [{ loadN, note: note.tension }];
-  }
   return {
     compression: {
-      lengths,
-      widths,
-      trials: compressionTrials
+      lengths: [...TEST_SPECIMEN_DIMENSIONS.compression.defaultLengthsIn],
+      widths: [...TEST_SPECIMEN_DIMENSIONS.compression.defaultWidthsIn],
+      trials: {}
     },
     hole: {
-      offsets,
-      trials: holeTrials
+      offsets: [...TEST_SPECIMEN_DIMENSIONS.hole.defaultCenterOffsetsIn],
+      trials: {}
     },
     tension: {
-      widths: tensionWidths,
-      trials: tensionTrials
+      widths: [...TEST_SPECIMEN_DIMENSIONS.tension.defaultWidthsIn],
+      trials: {}
     }
   };
 }
@@ -261,7 +223,7 @@ const state = {
     message: "Add nodes, members, supports (1 Pin + 1 Roller), and loads to solve."
   },
   settings: {
-    useTestData: true,
+    useTestData: false,
     snap: true,
     gridSize: 0.5,
     supportToolType: "pin",
@@ -422,13 +384,55 @@ function saveAutosave() {
   saveMemoryAutosave();
   writeLinkedFile();
 }
+function stripTheoreticalMdfTrials(testData) {
+  let removed = false;
+  for (const kind of ["compression", "hole", "tension"]) {
+    const trials = testData?.[kind]?.trials;
+    if (!trials || typeof trials !== "object") continue;
+    for (const [key, list] of Object.entries(trials)) {
+      if (!Array.isArray(list)) continue;
+      const measured = list.filter(trial => !isTheoreticalMdfTrial(trial));
+      if (measured.length !== list.length) {
+        trials[key] = measured;
+        removed = true;
+      }
+    }
+  }
+  return removed;
+}
+function hasMeasuredTestTrial(testData) {
+  return ["compression", "hole", "tension"].some(kind =>
+    Object.values(testData?.[kind]?.trials || {}).some(list =>
+      Array.isArray(list) && list.some(trial =>
+        trial && !isTheoreticalMdfTrial(trial) && Number(trial.loadN) > 0
+      )
+    )
+  );
+}
+function removeTheoreticalTestDefaults(data) {
+  const removedCurrent = stripTheoreticalMdfTrials(data.testData);
+  let removedHistory = false;
+  for (const snapshots of [data.history?.recent, data.history?.checkpoints]) {
+    if (!Array.isArray(snapshots)) continue;
+    for (const snapshot of snapshots) {
+      removedHistory = stripTheoreticalMdfTrials(snapshot?.testData) || removedHistory;
+    }
+  }
+  if (removedCurrent && data.settings?.useTestData && !hasMeasuredTestTrial(data.testData)) {
+    data.settings.useTestData = false;
+  }
+  return removedCurrent || removedHistory;
+}
 function restoreAutosave() {
   let raw = null;
   try { raw = localStorage.getItem(AUTOSAVE_KEY); } catch (e) {}
   if (!raw) return false;
   try {
-    loadDesign(raw);
-    try { memorySourceName = JSON.parse(raw).sourceName || null; } catch (e) { memorySourceName = null; }
+    const data = JSON.parse(raw);
+    const migrated = removeTheoreticalTestDefaults(data);
+    loadDesign(JSON.stringify(data));
+    memorySourceName = data.sourceName || null;
+    if (migrated) saveMemoryAutosave();
     return true;
   } catch (e) {
     try {
@@ -577,7 +581,7 @@ function getCompressionCellAverage(td, len, wid) {
 }
 
 function isTheoreticalMdfTrial(trial) {
-  return typeof trial.note === "string" && trial.note.startsWith("[THEORETICAL MDF]");
+  return Boolean(trial && typeof trial.note === "string" && trial.note.startsWith("[THEORETICAL MDF]"));
 }
 
 function hasTheoreticalMdfEstimate(trials) {
@@ -740,7 +744,7 @@ function predictHoleStrength(td, endOffsetIn) {
   };
 }
 
-function predictBodyStrength(td, stripWidthIn) {
+function predictBodyStrength(td, stripWidthIn, allowExtrapolation = false) {
   const perWidthStrengths = [];
 
   for (const w of td.tension.widths) {
@@ -765,18 +769,26 @@ function predictBodyStrength(td, stripWidthIn) {
   const maxW = sorted[sorted.length - 1].width;
 
   if (sorted.length === 1) {
-    if (!nearlyEqual(stripWidthIn, minW)) {
+    if (!allowExtrapolation && !nearlyEqual(stripWidthIn, minW)) {
       return { strengthPsi: null, capacityN: null, status: "no-data", reason: "No data — test Tension at this strip width" };
     }
     const s = sorted[0].strengthPsi;
     return {
       strengthPsi: s,
       capacityN: s * stripWidthIn * SHEET_THICKNESS,
-      status: sorted[0].theoretical ? "estimated" : "tested"
+      status: sorted[0].theoretical || !nearlyEqual(stripWidthIn, minW) ? "estimated" : "tested"
     };
   }
 
   if (stripWidthIn < minW - MATCH_TOL_IN || stripWidthIn > maxW + MATCH_TOL_IN) {
+    if (allowExtrapolation) {
+      const strengthPsi = avg(sorted.map(item => item.strengthPsi));
+      return {
+        strengthPsi,
+        capacityN: strengthPsi * stripWidthIn * SHEET_THICKNESS,
+        status: "estimated"
+      };
+    }
     return { strengthPsi: null, capacityN: null, status: "no-data", reason: "No data — strip width outside Tension range" };
   }
 
@@ -798,7 +810,26 @@ function predictBodyStrength(td, stripWidthIn) {
 }
 
 function predictTensionMember(td, endOffsetIn, stripWidthIn, isShaped) {
-  const hole = predictHoleStrength(td, endOffsetIn);
+  let hole = predictHoleStrength(td, endOffsetIn);
+  const equivalentTensionWidthIn = 2 * (endOffsetIn - HOLE_RADIUS_IN);
+  if (hole.capacityN == null && equivalentTensionWidthIn > 0) {
+    const tensionFallback = predictBodyStrength(td, equivalentTensionWidthIn, true);
+    if (tensionFallback.capacityN != null) {
+      hole = {
+        ...hole,
+        strengthPsi: tensionFallback.strengthPsi,
+        capacityN: tensionFallback.capacityN,
+        status: "estimated",
+        reason: `Hole tear-out estimated from Tension data at ${formatDistanceWithUnit(equivalentTensionWidthIn)} equivalent strip width`,
+        usedTensionFallback: true
+      };
+    } else {
+      hole = {
+        ...hole,
+        reason: `No tear-out data; no Tension data for ${formatDistanceWithUnit(equivalentTensionWidthIn)} equivalent strip width (${tensionFallback.reason})`
+      };
+    }
+  }
   const body = predictBodyStrength(td, stripWidthIn);
   const capacities = {
     holeCapacityN: hole.capacityN,
@@ -820,7 +851,9 @@ function predictTensionMember(td, endOffsetIn, stripWidthIn, isShaped) {
 
   const useHole = hole.capacityN <= body.capacityN;
   const cap = useHole ? hole.capacityN : body.capacityN;
-  const modeLabel = useHole ? "Hole tear-out" : "Body tension";
+  const modeLabel = useHole
+    ? hole.usedTensionFallback ? hole.reason : "Hole tear-out"
+    : "Body tension";
   const combinedStatus = (hole.status === "estimated" || body.status === "estimated" || isShaped)
     ? "estimated"
     : "tested";
@@ -829,7 +862,7 @@ function predictTensionMember(td, endOffsetIn, stripWidthIn, isShaped) {
     ...capacities,
     capacityN: cap,
     status: combinedStatus,
-    weakPoint: `${modeLabel} (${combinedStatus})${tabWarn}`
+    weakPoint: `${modeLabel}${useHole && hole.usedTensionFallback ? "" : ` (${combinedStatus})`}${tabWarn}`
   };
 }
 

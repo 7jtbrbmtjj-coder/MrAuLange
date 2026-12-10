@@ -251,7 +251,7 @@
       <div class="modal-header">
         <div>
           <strong>Break Test Data</strong>
-          <div style="font-size:12px;color:var(--text-muted);margin-top:2px;"><span id="testDataThicknessLabel">3.18 mm</span> MDF starter values use generic assumptions; they are theoretical, not measured or safety-rated. Replace them with physical break tests.</div>
+          <div style="font-size:12px;color:var(--text-muted);margin-top:2px;"><span id="testDataThicknessLabel">3.18 mm</span> material. Enter measured break-test results; no strength values are prefilled.</div>
         </div>
         <div style="display:flex;gap:8px;align-items:center;">
           <button id="testPieceLayoutBtn" type="button">Test Material Generator</button>
@@ -282,7 +282,7 @@
         </div>
         <div class="test-section">
           <h3>Hole Tear-Out Tests</h3>
-          <p class="hint">Pull on a real <span id="holeTestDiameterLabel">7.6 mm</span> hole until the end fails. Hole-to-edge distance is measured from the hole edge to the member end edge.</p>
+          <p class="hint">Pull on a real <span id="holeTestDiameterLabel">7.6 mm</span> hole until the end fails. Hole-to-edge distance is measured from the hole edge to the member end edge. When tear-out data is missing, the solver estimates from tension data at twice this distance as the equivalent strip width.</p>
           <div class="test-table-wrap"><table class="test-table" id="holeTestTable"></table></div>
           <div class="test-bar">
             <input id="newHoleToEdgeDistanceInput" type="number" step="any" min="0.001" placeholder="hole-to-edge distance (in)">

@@ -2664,6 +2664,132 @@ function drawArrow(ctx, x1, y1, x2, y2, color, label) {
   }
   ctx.restore();
 }
+function bridgeVisualBottomScreenY() {
+  let bottom = -Infinity;
+  const includeBottom = y => { bottom = Math.max(bottom, y); };
+
+  for (const node of state.nodes) {
+    const screen = worldToScreen(node.x, node.y);
+    includeBottom(screen.y + 7);
+    if (node.support === "pin" || node.support === "roller") {
+      includeBottom(screen.y + 12 * 1.4 + (node.support === "roller" ? 4 : 0));
+    }
+
+    const loadX = (node.fx || 0) * state.settings.loadMultiplier;
+    const loadY = (node.fy || 0) * state.settings.loadMultiplier;
+    if (Math.hypot(loadX, loadY) > 1e-6) {
+      const angle = Math.atan2(-loadY, loadX);
+      includeBottom(screen.y + Math.sin(angle) * 36 + 8);
+    }
+
+    if (state.solver.valid && state.settings.showReactions && node.support !== "none") {
+      if (Math.abs(node.rx) > 0.05) {
+        const angle = node.rx > 0 ? 0 : Math.PI;
+        includeBottom(screen.y + Math.sin(angle) * 28 + 8);
+      }
+      if (Math.abs(node.ry) > 0.05) {
+        const angle = node.ry > 0 ? -Math.PI / 2 : Math.PI / 2;
+        includeBottom(screen.y + Math.sin(angle) * 28 + 8);
+      }
+    }
+
+    if (state.solver.valid && state.settings.showDeflection) {
+      includeBottom(worldToScreen(
+        node.x + (node.ux || 0) * state.settings.deflectScale,
+        node.y + (node.uy || 0) * state.settings.deflectScale
+      ).y + 2);
+    }
+  }
+
+  for (const member of state.members) {
+    const a = getNodeById(member.a);
+    const b = getNodeById(member.b);
+    if (!a || !b) continue;
+    const lowestY = Math.min(a.y, b.y) - memberShape(member).end;
+    includeBottom(worldToScreen(0, lowestY).y + 3);
+  }
+  if (state.ui.tool === "member" && state.ui.memberStartNodeId) {
+    const cursor = snapPoint(state.ui.cursorWorld);
+    includeBottom(worldToScreen(cursor.x, cursor.y).y + 3);
+  }
+  return bottom;
+}
+
+function supportSpanDimensionGeometry(height) {
+  const supports = state.nodes
+    .filter(node => node.support === "pin" || node.support === "roller")
+    .sort((a, b) => a.x - b.x);
+  if (supports.length < 2) return null;
+  const left = supports[0];
+  const right = supports[supports.length - 1];
+  const span = right.x - left.x;
+  if (span <= 1e-6) return null;
+
+  const leftScreen = worldToScreen(left.x, left.y);
+  const rightScreen = worldToScreen(right.x, right.y);
+  const y = bridgeVisualBottomScreenY() + 44;
+  if (!Number.isFinite(y) || y > height - 12) return null;
+  return { left, right, leftScreen, rightScreen, span, y };
+}
+
+function drawSupportSpanExtensionLines(ctx, height) {
+  const dimension = supportSpanDimensionGeometry(height);
+  if (!dimension) return;
+  const { left, right, leftScreen, rightScreen, y } = dimension;
+  ctx.save();
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.65)";
+  ctx.lineWidth = 1;
+  ctx.setLineDash([3, 4]);
+  ctx.beginPath();
+  for (const [support, screen] of [[left, leftScreen], [right, rightScreen]]) {
+    const supportBottom = screen.y + 12 * 1.4 + (support.support === "roller" ? 4 : 0);
+    ctx.moveTo(screen.x, y);
+    ctx.lineTo(screen.x, supportBottom - 2);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawSupportSpanDimension(ctx, height) {
+  const dimension = supportSpanDimensionGeometry(height);
+  if (!dimension) return;
+  const { leftScreen, rightScreen, span, y } = dimension;
+  const x1 = leftScreen.x;
+  const x2 = rightScreen.x;
+  ctx.save();
+  ctx.strokeStyle = "#38bdf8";
+  ctx.fillStyle = "#38bdf8";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(x1, y);
+  ctx.lineTo(x2, y);
+  ctx.moveTo(x1, y - 5);
+  ctx.lineTo(x1, y + 5);
+  ctx.moveTo(x2, y - 5);
+  ctx.lineTo(x2, y + 5);
+  ctx.moveTo(x1 + 7, y - 4);
+  ctx.lineTo(x1, y);
+  ctx.lineTo(x1 + 7, y + 4);
+  ctx.moveTo(x2 - 7, y - 4);
+  ctx.lineTo(x2, y);
+  ctx.lineTo(x2 - 7, y + 4);
+  ctx.stroke();
+
+  const label = formatDistanceWithUnit(span);
+  ctx.font = "600 12px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "bottom";
+  const labelWidth = ctx.measureText(label).width + 12;
+  const labelX = (x1 + x2) / 2;
+  const labelY = y - 5;
+  ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
+  ctx.fillRect(labelX - labelWidth / 2, labelY - 17, labelWidth, 20);
+  ctx.strokeStyle = "#38bdf8";
+  ctx.strokeRect(labelX - labelWidth / 2, labelY - 17, labelWidth, 20);
+  ctx.fillStyle = "#e0f2fe";
+  ctx.fillText(label, labelX, labelY - 2);
+  ctx.restore();
+}
 function draw() {
   const rect = canvas.parentElement.getBoundingClientRect();
   const w = rect.width;
@@ -2699,6 +2825,7 @@ function draw() {
     ctx.lineTo(w, sy);
     ctx.stroke();
   }
+  drawSupportSpanExtensionLines(ctx, h);
   if (state.ui.tool === "member" && state.ui.memberStartNodeId) {
     const startNode = getNodeById(state.ui.memberStartNodeId);
     if (startNode) {
@@ -2859,6 +2986,7 @@ function draw() {
     ctx.fillStyle = "#e2e8f0";
     ctx.fillText(n.id, sp.x + 9, sp.y - 8);
   }
+  drawSupportSpanDimension(ctx, h);
   const cw = snapPoint(state.ui.cursorWorld);
   document.getElementById("hudText").textContent =
     `Coords: (${formatDistanceWithUnit(cw.x)}, ${formatDistanceWithUnit(cw.y)}) | Zoom: ${Math.round(state.ui.zoom * 100)}% | Tool: ${state.ui.tool.toUpperCase()}`;

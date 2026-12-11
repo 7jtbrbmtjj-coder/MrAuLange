@@ -597,8 +597,8 @@ function syncUI() {
         </div>
         <div class="member-force-summary" id="selectedMemberForceSummary" aria-label="Member forces and capacity"></div>
         ${slider("propBodyWidth", "Body Width", Math.min(MIN_BODY_WIDTH, shape.body), Math.max(MAX_BODY_WIDTH, shape.body), shape.body)}
-        ${slider("propEndDiameter", "End Diameter", Math.max(MIN_END_DIAMETER, shape.body), Math.max(MAX_END_DIAMETER, shape.endDiameter), shape.endDiameter)}
-        <div class="field-row"><span>Hole-to-Edge Distance (derived, <span data-distance-unit-label>${distanceUnitLabel()}</span>)</span><strong id="propHoleToEdgeDistanceLabel">${formatDistanceWithUnit((shape.endDiameter - MEMBER_HOLE_DIAM_IN) / 2)}</strong></div>
+        ${slider("propEndDiameter", "End Diameter", minimumMemberEndDiameterIn(shape.body), Math.max(MAX_END_DIAMETER, shape.endDiameter, minimumMemberEndDiameterIn(shape.body)), shape.endDiameter)}
+        <div class="field-row"><span>Hole-to-Edge Distance (derived, <span data-distance-unit-label>${distanceUnitLabel()}</span>)</span><strong id="propHoleToEdgeDistanceLabel">${formatDistanceWithUnit((shape.endDiameter - memberHoleDiameterIn()) / 2)}</strong></div>
         ${slider("propFillet", "Fillet Radius", 0, 1, shape.fillet, shape.end <= shape.body / 2 + 1e-6)}
         <p class="hint" id="propShapeNote"></p>
         <div class="btn-row"><button id="resetShapeBtn">Reset Shape</button></div>
@@ -625,15 +625,15 @@ function syncUI() {
       };
       const syncShapeControls = () => {
         const live = memberShape(m);
-        const holeToEdgeDistance = (live.endDiameter - MEMBER_HOLE_DIAM_IN) / 2;
+        const holeToEdgeDistance = (live.endDiameter - memberHoleDiameterIn()) / 2;
         const bodyMin = Math.min(MIN_BODY_WIDTH, live.body);
         const bodyMax = Math.max(MAX_BODY_WIDTH, live.body);
-        const diameterMax = Math.max(MAX_END_DIAMETER, live.endDiameter);
+        const diameterMax = Math.max(MAX_END_DIAMETER, live.endDiameter, minimumMemberEndDiameterIn(live.body));
         const bodyMinDisplay = formatDistanceInput(bodyMin), bodyMaxDisplay = formatDistanceInput(bodyMax);
         bodySlider.min = bodyValue.min = bodyMinDisplay;
         bodySlider.max = bodyValue.max = bodyMaxDisplay;
         bodySlider.value = bodyValue.value = formatDistanceInput(live.body);
-        endDiameterSlider.min = endDiameterValue.min = formatDistanceInput(Math.max(MIN_END_DIAMETER, live.body));
+        endDiameterSlider.min = endDiameterValue.min = formatDistanceInput(minimumMemberEndDiameterIn(live.body));
         endDiameterSlider.max = endDiameterValue.max = formatDistanceInput(diameterMax);
         endDiameterSlider.value = endDiameterValue.value = formatDistanceInput(live.endDiameter);
         filletSlider.min = filletValue.min = formatDistanceInput(0);
@@ -649,14 +649,14 @@ function syncUI() {
         const min = Math.min(MIN_BODY_WIDTH, m.bodyWidth);
         const max = Math.max(MAX_BODY_WIDTH, m.bodyWidth);
         m.bodyWidth = Math.min(max, Math.max(min, value));
-        if (m.endDiameter < Math.max(MIN_END_DIAMETER, m.bodyWidth)) m.endDiameter = Math.max(MIN_END_DIAMETER, m.bodyWidth);
+        if (m.endDiameter < minimumMemberEndDiameterIn(m.bodyWidth)) m.endDiameter = minimumMemberEndDiameterIn(m.bodyWidth);
         syncShapeControls();
         return true;
       };
       const setEndDiameter = value => {
         if (!Number.isFinite(value)) return false;
-        const max = Math.max(MAX_END_DIAMETER, m.endDiameter, m.bodyWidth);
-        m.endDiameter = Math.min(max, Math.max(MIN_END_DIAMETER, m.bodyWidth, value));
+        const max = Math.max(MAX_END_DIAMETER, m.endDiameter, minimumMemberEndDiameterIn(m.bodyWidth));
+        m.endDiameter = Math.min(max, Math.max(minimumMemberEndDiameterIn(m.bodyWidth), value));
         syncShapeControls();
         return true;
       };
@@ -699,7 +699,7 @@ function syncUI() {
       syncShapeControls();
       document.getElementById("resetShapeBtn").addEventListener("click", () => {
         m.bodyWidth = 0.5;
-        m.endDiameter = 0.5;
+        m.endDiameter = defaultMemberEndDiameterIn(m.bodyWidth);
         delete m.filletR;
         solveAndUpdate();
       });

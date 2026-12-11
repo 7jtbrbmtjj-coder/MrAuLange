@@ -2,18 +2,22 @@ const canvas = document.getElementById("trussCanvas");
 const ctx = canvas.getContext("2d");
 const SHEET_THICKNESS = 0.125;
 const MATCH_TOL_IN = 0.01;
-const MEMBER_HOLE_DIAM_IN = 0.30;
-const MEMBER_HOLE_RADIUS_IN = MEMBER_HOLE_DIAM_IN / 2;
-const HOLE_RADIUS_IN = MEMBER_HOLE_RADIUS_IN;
-const CROSS_CENTER_W = 0.5;
-const CROSS_TENON_W = 0.25;
+const DEFAULT_MEMBER_HOLE_DIAM_IN = 0.30;
+const DEFAULT_CROSS_CENTER_W = 0.5;
+const DEFAULT_CROSS_TENON_W = 0.25;
+const DEFAULT_TENON_CLEARANCE_IN = DEFAULT_MEMBER_HOLE_DIAM_IN - Math.hypot(DEFAULT_CROSS_TENON_W, SHEET_THICKNESS);
+const MIN_HOLE_EDGE_OFFSET_IN = 0.001;
+const MIN_CROSS_CENTER_WIDTH_IN = 0.125;
+const MIN_CROSS_TENON_WIDTH_IN = 0.0625;
+const MAX_CROSS_WIDTH_IN = 4;
+const MAX_TENON_CLEARANCE_IN = 1;
 const CROSS_PIN_SLOT_WIDTH = 0.125;
 const CROSS_PIN_SLOT_LENGTH = 0.2;
 const CROSS_PIN_SLOT_R = CROSS_PIN_SLOT_WIDTH / 2;
 const CROSS_END_EXTENSION = 0.35;
 const CROSS_PIN_INSET = 0.3;
-const SPACER_OUTER_DIAM = 0.5;
-const SPACER_OUTER_R = SPACER_OUTER_DIAM / 2;
+const DEFAULT_SPACER_OUTER_DIAM = 0.5;
+const SPACER_WALL_THICKNESS_IN = (DEFAULT_SPACER_OUTER_DIAM - DEFAULT_MEMBER_HOLE_DIAM_IN) / 2;
 const TAPER_PIN_LEN = 0.75;
 const TAPER_PIN_WIDE = 0.18;
 const TAPER_PIN_TIP = 0.03;
@@ -70,10 +74,10 @@ function buildTensionSpecimenProfile(widthIn) {
   return profile;
 }
 function holeToEdgeDistanceFromCenterOffset(centerOffsetIn) {
-  return centerOffsetIn - MEMBER_HOLE_RADIUS_IN;
+  return centerOffsetIn - memberHoleRadiusIn();
 }
 function centerOffsetFromHoleToEdgeDistance(distanceIn) {
-  return distanceIn + MEMBER_HOLE_RADIUS_IN;
+  return distanceIn + memberHoleRadiusIn();
 }
 const INCHES_TO_MILLIMETERS = 25.4;
 const DISTANCE_UNIT_KEY = "trussDistanceUnits";
@@ -150,7 +154,7 @@ function updateDistanceUnitLabels() {
   document.getElementById("distanceDataUnitDescription").textContent = distanceUnit === "metric" ? "millimetres" : "inches";
   document.getElementById("tensionWidthUnitDescription").textContent = distanceUnit === "metric" ? "millimetres" : "inches";
   document.getElementById("sheetThicknessLabel").textContent = formatDistanceWithUnit(SHEET_THICKNESS);
-  document.getElementById("holeTestDiameterLabel").textContent = formatDistanceWithUnit(MEMBER_HOLE_DIAM_IN);
+  document.getElementById("holeTestDiameterLabel").textContent = formatDistanceWithUnit(memberHoleDiameterIn());
   document.getElementById("testDataThicknessLabel").textContent = formatDistanceWithUnit(SHEET_THICKNESS);
   const v3ThicknessLabel = document.getElementById("v3ThicknessLabel");
   if (v3ThicknessLabel) v3ThicknessLabel.textContent = formatDistanceWithUnit(SHEET_THICKNESS);
@@ -163,7 +167,6 @@ function updateDistanceUnitLabels() {
   setDistanceInputConstraints(document.getElementById("newHoleToEdgeDistanceInput"), { min: 0.001 });
   setDistanceInputConstraints(document.getElementById("newTensWidthInput"), { min: 0.01 });
 }
-updateDistanceUnitLabels();
 
 function setDistanceUnit(unit) {
   if (unit !== "metric" && unit !== "imperial") return;
@@ -182,7 +185,10 @@ function setDistanceUnit(unit) {
       const [length, width] = key.split("|").map(Number);
       activeTrialCtx.label = `Compression: ${formatDistanceWithUnit(length)} × ${formatDistanceWithUnit(width)}`;
     } else if (kind === "hole") {
-      activeTrialCtx.label = `Hole tear-out: ${formatDistanceWithUnit(holeToEdgeDistanceFromCenterOffset(Number(key)))} hole-to-edge distance`;
+      const distance = holeToEdgeDistanceFromCenterOffset(Number(key));
+      activeTrialCtx.label = distance > 0
+        ? `Hole tear-out: ${formatDistanceWithUnit(distance)} hole-to-edge distance`
+        : "Hole tear-out: stored offset is too small for the current hole diameter";
     } else {
       activeTrialCtx.label = `Tension: ${formatDistanceWithUnit(Number(key))} strip width`;
     }
@@ -230,6 +236,9 @@ const state = {
     loadMultiplier: 1.0,
     thickness: SHEET_THICKNESS,
     sideGap: 2.0,
+    crossCenterWidth: DEFAULT_CROSS_CENTER_W,
+    crossTenonWidth: DEFAULT_CROSS_TENON_W,
+    tenonClearance: DEFAULT_TENON_CLEARANCE_IN,
     elasticModulus: 1500000,
     defaultLoadY: -100,
     deflectScale: 40,
@@ -263,6 +272,46 @@ const state = {
     cursorWorld: { x: 0, y: 0 }
   }
 };
+
+function activeSheetThicknessIn() {
+  return state.settings.useTestData
+    ? SHEET_THICKNESS
+    : Math.max(0.01, Number(state.settings.thickness) || SHEET_THICKNESS);
+}
+function crossCenterWidthIn() {
+  return Number(state.settings.crossCenterWidth) || DEFAULT_CROSS_CENTER_W;
+}
+function crossTenonWidthIn() {
+  return Number(state.settings.crossTenonWidth) || DEFAULT_CROSS_TENON_W;
+}
+function tenonClearanceIn() {
+  return Math.max(0, Number(state.settings.tenonClearance) || 0);
+}
+function memberHoleDiameterIn() {
+  return Math.hypot(crossTenonWidthIn(), activeSheetThicknessIn()) + tenonClearanceIn();
+}
+function memberHoleRadiusIn() {
+  return memberHoleDiameterIn() / 2;
+}
+function spacerOuterDiameterIn() {
+  return Math.max(DEFAULT_SPACER_OUTER_DIAM, memberHoleDiameterIn() + 2 * SPACER_WALL_THICKNESS_IN);
+}
+function spacerOuterRadiusIn() {
+  return spacerOuterDiameterIn() / 2;
+}
+function minimumMemberEndDiameterIn(bodyWidth) {
+  return Math.max(
+    MIN_END_DIAMETER,
+    bodyWidth,
+    memberHoleDiameterIn() + 2 * MIN_HOLE_EDGE_OFFSET_IN
+  );
+}
+function defaultMemberEndDiameterIn(bodyWidth) {
+  const defaultEndDiameter = Math.max(MIN_END_DIAMETER, bodyWidth);
+  const holeEdgeOffset = Math.max(MIN_HOLE_EDGE_OFFSET_IN, (defaultEndDiameter - DEFAULT_MEMBER_HOLE_DIAM_IN) / 2);
+  return Math.max(minimumMemberEndDiameterIn(bodyWidth), memberHoleDiameterIn() + 2 * holeEdgeOffset);
+}
+updateDistanceUnitLabels();
 
 function markTestsDirty() {
   state.dirtyTests = true;
@@ -694,7 +743,7 @@ function predictHoleStrength(td, endOffsetIn) {
     const rawTrials = td.hole.trials[key] || [];
     if (rawTrials.some(t => t.how === "Tab broke")) hasTabBreak = true;
     const trials = getModelTrials(rawTrials, "hole");
-    const area = 2 * (off - HOLE_RADIUS_IN) * SHEET_THICKNESS;
+    const area = 2 * (off - memberHoleRadiusIn()) * SHEET_THICKNESS;
     if (trials.length > 0 && area > 1e-9) {
       perOffsetStrengths.push({
         offset: off,
@@ -704,7 +753,7 @@ function predictHoleStrength(td, endOffsetIn) {
     }
   }
 
-  if (!perOffsetStrengths.length || !(endOffsetIn > HOLE_RADIUS_IN)) {
+  if (!perOffsetStrengths.length || !(endOffsetIn > memberHoleRadiusIn())) {
     return { strengthPsi: null, capacityN: null, status: "no-data", hasTabBreak, reason: "No data — run Hole Tear-Out test" };
   }
 
@@ -717,7 +766,7 @@ function predictHoleStrength(td, endOffsetIn) {
       return { strengthPsi: null, capacityN: null, status: "no-data", hasTabBreak, reason: "No data — test Hole Tear-Out at this offset" };
     }
     const s = sorted[0].strengthPsi;
-    const cap = s * (2 * (endOffsetIn - HOLE_RADIUS_IN) * SHEET_THICKNESS);
+    const cap = s * (2 * (endOffsetIn - memberHoleRadiusIn()) * SHEET_THICKNESS);
     return { strengthPsi: s, capacityN: cap, status: sorted[0].theoretical ? "estimated" : "tested", hasTabBreak };
   }
 
@@ -726,7 +775,7 @@ function predictHoleStrength(td, endOffsetIn) {
   }
 
   const exact = sorted.find(item => nearlyEqual(item.offset, endOffsetIn));
-  const areaAtOffset = 2 * (endOffsetIn - HOLE_RADIUS_IN) * SHEET_THICKNESS;
+  const areaAtOffset = 2 * (endOffsetIn - memberHoleRadiusIn()) * SHEET_THICKNESS;
   if (exact) {
     return {
       strengthPsi: exact.strengthPsi,
@@ -812,7 +861,7 @@ function predictBodyStrength(td, stripWidthIn, allowExtrapolation = false) {
 
 function predictTensionMember(td, endOffsetIn, stripWidthIn, isShaped) {
   let hole = predictHoleStrength(td, endOffsetIn);
-  const equivalentTensionWidthIn = 2 * (endOffsetIn - HOLE_RADIUS_IN);
+  const equivalentTensionWidthIn = 2 * (endOffsetIn - memberHoleRadiusIn());
   if (hole.capacityN == null && equivalentTensionWidthIn > 0) {
     const tensionFallback = predictBodyStrength(td, equivalentTensionWidthIn, true);
     if (tensionFallback.capacityN != null) {

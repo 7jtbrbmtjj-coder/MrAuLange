@@ -58,9 +58,10 @@ function refreshSettingInputs() {
     } else if (key === "gramsPerCm2") el.value = state.settings[key] || "";
     else el.value = state.settings[key];
   }
-  setDistanceInput(document.getElementById("bridgeWidthInput"), state.settings.sideGap, DISTANCE_SETTING_SPECS.sideGap);
+  refreshCrossMemberSettingsInputs();
   const v3GapEl = document.getElementById("v3Gap");
   if (v3GapEl) setDistanceInput(v3GapEl, state.settings.sideGap, DISTANCE_SETTING_SPECS.sideGap);
+  updateDistanceUnitLabels();
   document.getElementById("loadMultVal").textContent = `${state.settings.loadMultiplier.toFixed(1)}x`;
   document.documentElement.style.setProperty("--print-sheet-width", state.settings.sheetWidth + "in");
   document.documentElement.style.setProperty("--print-sheet-height", state.settings.sheetHeight + "in");
@@ -110,6 +111,9 @@ function loadDesign(text) {
   for (const key of ["labStrength", "holeDiameter", "shearStrength"]) delete saved[key];
 
   const nextSettings = { ...state.settings };
+  if (saved.crossCenterWidth === undefined) nextSettings.crossCenterWidth = DEFAULT_CROSS_CENTER_W;
+  if (saved.crossTenonWidth === undefined) nextSettings.crossTenonWidth = DEFAULT_CROSS_TENON_W;
+  if (saved.tenonClearance === undefined) nextSettings.tenonClearance = DEFAULT_TENON_CLEARANCE_IN;
   for (const key of Object.keys(nextSettings)) {
     const v = saved[key];
     if (typeof v !== typeof nextSettings[key]) continue;
@@ -118,10 +122,13 @@ function loadDesign(text) {
     nextSettings[key] = v;
   }
   nextSettings.defaultWidth = Math.max(MIN_BODY_WIDTH, Number(nextSettings.defaultWidth) || 0.5);
+  nextSettings.crossCenterWidth = Math.min(MAX_CROSS_WIDTH_IN, Math.max(MIN_CROSS_CENTER_WIDTH_IN, Number(nextSettings.crossCenterWidth) || DEFAULT_CROSS_CENTER_W));
+  nextSettings.crossTenonWidth = Math.min(nextSettings.crossCenterWidth, Math.max(MIN_CROSS_TENON_WIDTH_IN, Number(nextSettings.crossTenonWidth) || DEFAULT_CROSS_TENON_W));
+  nextSettings.tenonClearance = Math.min(MAX_TENON_CLEARANCE_IN, Math.max(0, Number(nextSettings.tenonClearance) || 0));
   nextSettings.gridSize = Math.min(11, Math.max(0.05, nextSettings.gridSize));
   nextSettings.boardCount = Math.max(1, Math.round(nextSettings.boardCount));
   nextSettings.partSpacing = Math.min(1, Math.max(0, Number(nextSettings.partSpacing) || 0));
-  nextSettings.kerfOffset = Math.min(DISTANCE_SETTING_SPECS.kerfOffset.max, Math.max(0, Number(nextSettings.kerfOffset) || 0));
+  nextSettings.kerfOffset = Math.max(0, Number(nextSettings.kerfOffset) || 0);
   nextSettings.gramsPerCm2 = Math.max(0, Number(nextSettings.gramsPerCm2) || 0);
   if (!["no-overlap", "shared-line"].includes(nextSettings.layoutMode)) nextSettings.layoutMode = "no-overlap";
   nextSettings.sheetWidth = Math.min(96, Math.max(1, Number(nextSettings.sheetWidth) || DEFAULT_SHEET_WIDTH_IN));
@@ -130,6 +137,10 @@ function loadDesign(text) {
 
   const nextNum = ids => Math.max(0, ...[...ids].map(id => Number(id.slice(1)))) + 1;
   state.settings = nextSettings;
+  state.settings.kerfOffset = Math.min(
+    DISTANCE_SETTING_SPECS.kerfOffset.max,
+    state.settings.kerfOffset
+  );
   state.testData = validatedTestData;
   state.nodes = nodes;
   state.members = members;
@@ -273,12 +284,13 @@ function createDefaultBridge() {
     rx: 0, ry: 0, ux: 0, uy: 0
   }));
   const connections = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 2], [2, 4], [1, 3]];
+  const defaultBodyWidth = Math.max(MIN_BODY_WIDTH, Number(state.settings.defaultWidth) || 0.5);
   state.members = connections.map(([a, b], i) => ({
     id: `M${i + 1}`,
     a: state.nodes[a].id,
     b: state.nodes[b].id,
-    bodyWidth: Math.max(MIN_BODY_WIDTH, Number(state.settings.defaultWidth) || 0.5),
-    endDiameter: Math.max(MIN_END_DIAMETER, Number(state.settings.defaultWidth) || 0.5),
+    bodyWidth: defaultBodyWidth,
+    endDiameter: defaultMemberEndDiameterIn(defaultBodyWidth),
     tensileN: Number(state.settings.defaultTensileN) || 500,
     compressiveN: Number(state.settings.defaultCompressiveN) || 300,
     forceN: 0, state: "zero", pctCap: 0, failed: false,

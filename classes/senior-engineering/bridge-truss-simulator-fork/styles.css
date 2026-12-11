@@ -433,6 +433,27 @@
       grid-template-rows: auto auto 1fr;
       overflow: hidden;
     }
+    .cross-member-settings-box {
+      width: min(760px, 96vw);
+      height: auto;
+      max-height: 88vh;
+      grid-template-rows: auto auto auto;
+    }
+    .cross-member-settings-controls {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      align-items: center;
+    }
+    .cross-member-settings-controls input[type="number"] {
+      width: 92px;
+    }
+    .cross-member-settings-help {
+      padding: 8px 16px 14px;
+      overflow-y: auto;
+    }
+    .cross-member-settings-help p {
+      margin: 6px 0;
+    }
     .settings-dropdown {
       position: relative;
     }

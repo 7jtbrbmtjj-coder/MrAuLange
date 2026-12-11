@@ -7,7 +7,7 @@
       specs.push({group:'Kerf Calibration',id:'kerfSquare',title:`${calibrationLabel} calibration square`,sub:'Measure the square plug that falls out',kind:'kerf',qty:1,calibrationLabel});
       td.tension.widths.forEach(w=>specs.push({group:'Tension',id:`t${String(w).replace('.','p')}`,title:`${formatDistanceWithUnit(Number(w))} coupon`,sub:Number(w)>=tensionDimensions.endWidthIn?'Plain strip tension test':'Dogbone tension coupon',kind:'tension',a:Number(w),qty:3,hasData:(td.tension.trials[String(w)]||[]).length>0}));
       td.compression.lengths.forEach(L=>td.compression.widths.forEach(w=>specs.push({group:'Compression',id:`c${String(L).replace('.','p')}x${String(w).replace('.','p')}`,title:`${formatDistanceWithUnit(Number(L))} × ${formatDistanceWithUnit(Number(w))}`,sub:'Compression column',kind:'compression',a:Number(L),b:Number(w),qty:3,hasData:(td.compression.trials[`${L}|${w}`]||[]).length>0})));
-      td.hole.offsets.forEach(o=>{const distance=holeToEdgeDistanceFromCenterOffset(Number(o));specs.push({group:'Hole Tear-Out',id:`h${String(distance).replace('.','p')}`,title:`${formatDistanceWithUnit(distance)} hole-to-edge distance`,sub:`${formatDistanceWithUnit(MEMBER_HOLE_DIAM_IN)} hole diameter`,kind:'hole',a:Number(o),qty:3,hasData:(td.hole.trials[String(o)]||[]).length>0})});
+      td.hole.offsets.forEach(o=>{const distance=holeToEdgeDistanceFromCenterOffset(Number(o));if(distance<=0)return;specs.push({group:'Hole Tear-Out',id:`h${String(distance).replace('.','p')}`,title:`${formatDistanceWithUnit(distance)} hole-to-edge distance`,sub:`${formatDistanceWithUnit(memberHoleDiameterIn())} hole diameter`,kind:'hole',a:Number(o),qty:3,hasData:(td.hole.trials[String(o)]||[]).length>0})});
       return specs;
     }
     let specs=[];

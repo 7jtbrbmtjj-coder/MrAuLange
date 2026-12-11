@@ -105,8 +105,8 @@
         const end = half + top * step + t + CROSS_END_EXTENSION;
         reach = Math.max(reach, end);
         const x = j.n.x - cx, y = j.n.y - cy;
-        const halfCenter = CROSS_CENTER_W / 2;
-        const halfTenon = CROSS_TENON_W / 2;
+        const halfCenter = crossCenterWidthIn() / 2;
+        const halfTenon = crossTenonWidthIn() / 2;
         const zyOutline = [
           [-end, y - halfTenon],
           [-half, y - halfTenon],
@@ -143,8 +143,8 @@
         for (let k = 0; k < top; k++) {
           if (j.layers.includes(k)) continue;
           const z = half + k * step;
-          prismZ(circle(x, y, SPACER_OUTER_R), z, z + t, spacerColor);
-          prismZ(circle(x, y, SPACER_OUTER_R), -z - t, -z, spacerColor);
+          prismZ(circle(x, y, spacerOuterRadiusIn()), z, z + t, spacerColor);
+          prismZ(circle(x, y, spacerOuterRadiusIn()), -z - t, -z, spacerColor);
         }
       }
       view.radius = Math.max(1, Math.hypot(Math.max(...xs) - cx, Math.max(...ys) - cy, reach) + 0.5);
@@ -204,12 +204,13 @@
       const count = Math.max(...model.items.map(i => i.layer)) + 1;
       let html = model.clashes.length
         ? `<p style="color:#fbbf24"><strong>Check these:</strong><br>${model.clashes.join("<br>")}</p>` : "";
-      html += `<h3>Assembly order</h3><p>Layer 1 goes on first against the ${formatDistanceWithUnit(CROSS_CENTER_W)} center shoulder. Build both sides symmetrically, then insert the tapered pins through the ${formatDistanceWithUnit(CROSS_PIN_INSET)} outer holes.</p>`;
+      html += `<h3>Assembly order</h3><p>Layer 1 goes on first against the ${formatDistanceWithUnit(crossCenterWidthIn())} center shoulder. Build both sides symmetrically, then insert the tapered pins through the ${formatDistanceWithUnit(CROSS_PIN_INSET)} outer holes.</p>`;
       for (let k = 0; k < count; k++) {
         html += `<p>${swatch(k)}<strong>Layer ${k + 1}:</strong> ${model.items.filter(i => i.layer === k).map(i => i.m.id).join(", ")}</p>`;
       }
       html += `<h3>MDF Cross-Supports, Spacers &amp; Pins</h3>
-        <p>Cross-supports are cut from ${formatDistanceWithUnit(t)} MDF: ${formatDistanceWithUnit(gap)} center section (${formatDistanceWithUnit(CROSS_CENTER_W)} wide) with square shoulders stepping to ${formatDistanceWithUnit(CROSS_TENON_W)} tenons and ${formatDistanceWithUnit(CROSS_PIN_INSET)} outer pin slots (${formatDistanceWithUnit(CROSS_PIN_SLOT_WIDTH)} wide × ${formatDistanceWithUnit(CROSS_PIN_SLOT_LENGTH)} long).</p>
+        <p>Cross-supports are cut from ${formatDistanceWithUnit(t)} MDF: ${formatDistanceWithUnit(gap)} center section (${formatDistanceWithUnit(crossCenterWidthIn())} wide) with square shoulders stepping to ${formatDistanceWithUnit(crossTenonWidthIn())} tenons and ${formatDistanceWithUnit(CROSS_PIN_INSET)} outer pin slots (${formatDistanceWithUnit(CROSS_PIN_SLOT_WIDTH)} wide × ${formatDistanceWithUnit(CROSS_PIN_SLOT_LENGTH)} long).</p>
+        <p>Spacers are ${formatDistanceWithUnit(spacerOuterDiameterIn())} outside diameter around ${formatDistanceWithUnit(memberHoleDiameterIn())} holes.</p>
         <table style="border-spacing:8px 2px"><tr><th>Node</th><th>Total Length</th><th>Spacers</th><th>Taper Pins</th></tr>`;
       for (const j of model.joints) {
         html += `<tr><td>${j.n.id}</td><td>${formatDistanceWithUnit(j.totalLength)}</td><td>${j.spacerCount}</td><td>2</td></tr>`;

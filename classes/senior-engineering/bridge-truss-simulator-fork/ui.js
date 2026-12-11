@@ -255,12 +255,16 @@ document.querySelectorAll("#toolButtons button[data-tool]").forEach(btn => {
 });
 
 function applyUseTestData(enabled) {
+  const previousHoleDiameter = memberHoleDiameterIn();
   state.settings.useTestData = Boolean(enabled);
   if (state.settings.useTestData) {
     state.settings.thickness = SHEET_THICKNESS;
   }
+  adjustMemberEndsForHoleChange(previousHoleDiameter, memberHoleDiameterIn());
   document.getElementById("useTestDataToggle").checked = state.settings.useTestData;
   document.getElementById("modalUseTestDataToggle").checked = state.settings.useTestData;
+  updateDistanceUnitLabels();
+  refreshSettingInputs();
   solveAndUpdate();
 }
 
@@ -300,15 +304,75 @@ document.getElementById("showDeflectionToggle").addEventListener("change", e => 
   draw();
 });
 function setSideGap(val) {
-  const clamped = Math.min(12, Math.max(0.5, Number(val) || 2));
+  const parsed = Number(val);
+  const clamped = Math.min(12, Math.max(0.5, Number.isFinite(parsed) ? parsed : 2));
   state.settings.sideGap = clamped;
-  schedulePreview();
-  setDistanceInput(document.getElementById("bridgeWidthInput"), clamped, DISTANCE_SETTING_SPECS.sideGap);
+  setDistanceInput(document.getElementById("crossBridgeWidthInput"), clamped, DISTANCE_SETTING_SPECS.sideGap);
   const v3GapEl = document.getElementById("v3Gap");
   if (v3GapEl) setDistanceInput(v3GapEl, clamped, DISTANCE_SETTING_SPECS.sideGap);
+  schedulePreview();
+  scheduleAutosave();
+  if (window.update3DDistanceDisplay) window.update3DDistanceDisplay();
 }
-document.getElementById("bridgeWidthInput").addEventListener("change", e => {
+document.getElementById("crossBridgeWidthInput").addEventListener("change", e => {
   setSideGap(fromDisplayDistance(e.target.value));
+});
+function refreshCrossMemberSettingsInputs() {
+  setDistanceInput(document.getElementById("crossBridgeWidthInput"), state.settings.sideGap, DISTANCE_SETTING_SPECS.sideGap);
+  setDistanceInput(document.getElementById("crossCenterWidthInput"), state.settings.crossCenterWidth, DISTANCE_SETTING_SPECS.crossCenterWidth);
+  setDistanceInput(document.getElementById("crossTenonWidthInput"), state.settings.crossTenonWidth, {
+    ...DISTANCE_SETTING_SPECS.crossTenonWidth,
+    max: state.settings.crossCenterWidth
+  });
+  setDistanceInput(document.getElementById("tenonClearanceInput"), state.settings.tenonClearance, DISTANCE_SETTING_SPECS.tenonClearance);
+  document.getElementById("crossHoleDiameterDisplay").textContent = formatDistanceWithUnit(memberHoleDiameterIn());
+  const kerfInput = document.getElementById("kerfOffsetInput");
+  if (kerfInput) setKerfOffsetInput(kerfInput, state.settings.kerfOffset, DISTANCE_SETTING_SPECS.kerfOffset);
+}
+function adjustMemberEndsForHoleChange(previousHoleDiameter, nextHoleDiameter) {
+  if (Math.abs(nextHoleDiameter - previousHoleDiameter) < 1e-9) return;
+  for (const member of state.members) {
+    const previousOffset = (member.endDiameter - previousHoleDiameter) / 2;
+    const preservedOffset = Math.max(MIN_HOLE_EDGE_OFFSET_IN, previousOffset);
+    member.endDiameter = Math.max(
+      minimumMemberEndDiameterIn(member.bodyWidth),
+      nextHoleDiameter + 2 * preservedOffset
+    );
+  }
+}
+function applyCrossMemberSettings(changes) {
+  const previousHoleDiameter = memberHoleDiameterIn();
+  state.settings.crossCenterWidth = Math.min(
+    MAX_CROSS_WIDTH_IN,
+    Math.max(MIN_CROSS_CENTER_WIDTH_IN, changes.crossCenterWidth ?? state.settings.crossCenterWidth)
+  );
+  state.settings.crossTenonWidth = Math.min(
+    state.settings.crossCenterWidth,
+    Math.max(MIN_CROSS_TENON_WIDTH_IN, changes.crossTenonWidth ?? state.settings.crossTenonWidth)
+  );
+  state.settings.tenonClearance = Math.min(
+    MAX_TENON_CLEARANCE_IN,
+    Math.max(0, changes.tenonClearance ?? state.settings.tenonClearance)
+  );
+  adjustMemberEndsForHoleChange(previousHoleDiameter, memberHoleDiameterIn());
+  updateDistanceUnitLabels();
+  refreshSettingInputs();
+  solveAndUpdate();
+  if (document.getElementById("cutLayoutModal").classList.contains("open")) renderCutLayoutModal();
+  if (document.getElementById("testDataModal").classList.contains("open")) renderTestDataModal();
+  if (window.update3DDistanceDisplay) window.update3DDistanceDisplay();
+}
+document.getElementById("crossCenterWidthInput").addEventListener("change", e => {
+  const width = fromDisplayDistance(e.target.value);
+  if (Number.isFinite(width)) applyCrossMemberSettings({ crossCenterWidth: width });
+});
+document.getElementById("crossTenonWidthInput").addEventListener("change", e => {
+  const width = fromDisplayDistance(e.target.value);
+  if (Number.isFinite(width)) applyCrossMemberSettings({ crossTenonWidth: width });
+});
+document.getElementById("tenonClearanceInput").addEventListener("change", e => {
+  const clearance = fromDisplayDistance(e.target.value);
+  if (Number.isFinite(clearance)) applyCrossMemberSettings({ tenonClearance: clearance });
 });
 document.getElementById("matModulus").addEventListener("change", e => {
   state.settings.elasticModulus = Math.max(1000, Number(e.target.value) || 1500000);
@@ -404,6 +468,19 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") fileMenu.open = false;
+});
+
+const crossMembersModal = document.getElementById("crossMembersModal");
+document.getElementById("openCrossMembersBtn").addEventListener("click", () => {
+  refreshCrossMemberSettingsInputs();
+  crossMembersModal.classList.add("open");
+});
+document.getElementById("closeCrossMembersBtn").addEventListener("click", () => crossMembersModal.classList.remove("open"));
+crossMembersModal.addEventListener("click", e => {
+  if (e.target === crossMembersModal) crossMembersModal.classList.remove("open");
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && crossMembersModal.classList.contains("open")) crossMembersModal.classList.remove("open");
 });
 
 const cutModal = document.getElementById("cutLayoutModal");
@@ -572,6 +649,10 @@ const SETTING_INPUTS = {
   showForces: "showForcesToggle",
   showReactions: "showReactionsToggle",
   showDeflection: "showDeflectionToggle",
+  sideGap: "crossBridgeWidthInput",
+  crossCenterWidth: "crossCenterWidthInput",
+  crossTenonWidth: "crossTenonWidthInput",
+  tenonClearance: "tenonClearanceInput",
   elasticModulus: "matModulus",
   defaultLoadY: "defLoadN",
   deflectScale: "deflectScale",
@@ -587,10 +668,13 @@ const SETTING_INPUTS = {
 };
 const DISTANCE_SETTING_SPECS = {
   sideGap: { min: 0.5, max: 12, step: 0.25 },
+  crossCenterWidth: { min: MIN_CROSS_CENTER_WIDTH_IN, max: MAX_CROSS_WIDTH_IN, step: "any" },
+  crossTenonWidth: { min: MIN_CROSS_TENON_WIDTH_IN, max: MAX_CROSS_WIDTH_IN, step: "any" },
+  tenonClearance: { min: 0, max: MAX_TENON_CLEARANCE_IN, step: "any" },
   gridSize: { min: 0.05, max: 11, step: "any" },
   defaultWidth: { min: 0.125, max: 2, step: 0.125 },
   partSpacing: { min: 0, max: 1, step: 0.015625 },
-  kerfOffset: { min: 0, max: Math.min(MEMBER_HOLE_RADIUS_IN, CROSS_PIN_SLOT_WIDTH / 2) - 1e-6, step: "any" },
+  kerfOffset: { min: 0, max: Math.max(0, CROSS_PIN_SLOT_WIDTH / 2 - 1e-6), step: "any" },
   sheetWidth: { min: 1, max: 96, step: 0.25 },
   sheetHeight: { min: 1, max: 96, step: 0.25 }
 };
@@ -617,7 +701,7 @@ function validateAndCloneTestData(raw, check, num) {
 
   const hole = raw.hole ?? { offsets: [], trials: {} };
   check(hole && typeof hole === "object" && Array.isArray(hole.offsets) && hole.trials && typeof hole.trials === "object", "Invalid hole tear-out test structure.");
-  const offsets = hole.offsets.map(v => { check(num(v) > HOLE_RADIUS_IN, "Hole center-to-edge offset must exceed the hole radius."); return v; });
+  const offsets = hole.offsets.map(v => { check(num(v) > 0, "Hole center-to-edge offset must be positive."); return v; });
   const holeTrials = {};
   for (const [k, arr] of Object.entries(hole.trials)) {
     check(typeof k === "string" && Array.isArray(arr), "Invalid hole trial bucket.");

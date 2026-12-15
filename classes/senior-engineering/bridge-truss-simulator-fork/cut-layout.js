@@ -532,6 +532,14 @@ function roundedRectCutMarkup(x, y, w, h, radius, kerfOffset, isForExport, fill)
   return `${nominalFill}<rect x="${(x + kerfOffset).toFixed(5)}" y="${(y + kerfOffset).toFixed(5)}" width="${insetW.toFixed(5)}" height="${insetH.toFixed(5)}" rx="${Math.max(0, radius - kerfOffset).toFixed(5)}" fill="none" stroke="#ff0000" stroke-width="${isForExport ? "0.008" : "0.025"}" />`;
 }
 function testRoundedRectPoints(item) {
+  if (item.testType === "compression") {
+    return [
+      [item.x, item.y],
+      [item.x + item.w, item.y],
+      [item.x + item.w, item.y + item.h],
+      [item.x, item.y + item.h]
+    ];
+  }
   const r = Math.min(.12, item.h / 4), n = 6, pts = [];
   const corners = [
     [item.x + item.w - r, item.y + r, -Math.PI / 2],

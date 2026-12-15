@@ -47,7 +47,10 @@
         window.__kerfCalibrationSideIn=calibrationSide;
       }
       const parts=[];
-      const shortNum=v=>{let t=String(Number(v));if(t.startsWith('0.'))t=t.slice(2);return t.replace('.','');};
+      const shortNum=v=>{
+        const value=distanceUnit==='metric'?formatDistance(v):String(Number(v));
+        return value.replace(/^0\./,'').replace('.','');
+      };
       const shortCode=s=>s.kind==='kerf'?(distanceUnit==='imperial'?'K05':'K10'):s.kind==='compression'?`c${shortNum(s.a)}${shortNum(s.b)}`:s.kind==='tension'?`t${shortNum(s.a)}`:`h${shortNum(s.a)}`;
       list.forEach(s=>{const label=shortCode(s);for(let i=0;i<s.q;i++){
         if(s.kind==='kerf'){

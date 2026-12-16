@@ -37,7 +37,7 @@ const TEST_SPECIMEN_DIMENSIONS = {
     gaugeEndIn: 2.5,
     shoulderEndIn: 3,
     shoulderSegments: 16,
-    defaultWidthsIn: [0.25, 0.5]
+    defaultWidthsIn: [0.125, 0.25]
   },
   hole: {
     lengthIn: 3,

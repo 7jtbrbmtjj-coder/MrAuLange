@@ -62,6 +62,132 @@ function drawArrow(ctx, x1, y1, x2, y2, color, label) {
   }
   ctx.restore();
 }
+function bridgeVisualBottomScreenY() {
+  let bottom = -Infinity;
+  const includeBottom = y => { bottom = Math.max(bottom, y); };
+
+  for (const node of state.nodes) {
+    const screen = worldToScreen(node.x, node.y);
+    includeBottom(screen.y + 7);
+    if (node.support === "pin" || node.support === "roller") {
+      includeBottom(screen.y + 12 * 1.4 + (node.support === "roller" ? 4 : 0));
+    }
+
+    const loadX = (node.fx || 0) * state.settings.loadMultiplier;
+    const loadY = (node.fy || 0) * state.settings.loadMultiplier;
+    if (Math.hypot(loadX, loadY) > 1e-6) {
+      const angle = Math.atan2(-loadY, loadX);
+      includeBottom(screen.y + Math.sin(angle) * 36 + 8);
+    }
+
+    if (state.solver.valid && state.settings.showReactions && node.support !== "none") {
+      if (Math.abs(node.rx) > 0.05) {
+        const angle = node.rx > 0 ? 0 : Math.PI;
+        includeBottom(screen.y + Math.sin(angle) * 28 + 8);
+      }
+      if (Math.abs(node.ry) > 0.05) {
+        const angle = node.ry > 0 ? -Math.PI / 2 : Math.PI / 2;
+        includeBottom(screen.y + Math.sin(angle) * 28 + 8);
+      }
+    }
+
+    if (state.solver.valid && state.settings.showDeflection) {
+      includeBottom(worldToScreen(
+        node.x + (node.ux || 0) * state.settings.deflectScale,
+        node.y + (node.uy || 0) * state.settings.deflectScale
+      ).y + 2);
+    }
+  }
+
+  for (const member of state.members) {
+    const a = getNodeById(member.a);
+    const b = getNodeById(member.b);
+    if (!a || !b) continue;
+    const lowestY = Math.min(a.y, b.y) - memberShape(member).end;
+    includeBottom(worldToScreen(0, lowestY).y + 3);
+  }
+  if (state.ui.tool === "member" && state.ui.memberStartNodeId) {
+    const cursor = snapPoint(state.ui.cursorWorld);
+    includeBottom(worldToScreen(cursor.x, cursor.y).y + 3);
+  }
+  return bottom;
+}
+
+function supportSpanDimensionGeometry(height) {
+  const supports = state.nodes
+    .filter(node => node.support === "pin" || node.support === "roller")
+    .sort((a, b) => a.x - b.x);
+  if (supports.length < 2) return null;
+  const left = supports[0];
+  const right = supports[supports.length - 1];
+  const span = right.x - left.x;
+  if (span <= 1e-6) return null;
+
+  const leftScreen = worldToScreen(left.x, left.y);
+  const rightScreen = worldToScreen(right.x, right.y);
+  const y = bridgeVisualBottomScreenY() + 44;
+  if (!Number.isFinite(y) || y > height - 12) return null;
+  return { left, right, leftScreen, rightScreen, span, y };
+}
+
+function drawSupportSpanExtensionLines(ctx, height) {
+  const dimension = supportSpanDimensionGeometry(height);
+  if (!dimension) return;
+  const { left, right, leftScreen, rightScreen, y } = dimension;
+  ctx.save();
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.65)";
+  ctx.lineWidth = 1;
+  ctx.setLineDash([3, 4]);
+  ctx.beginPath();
+  for (const [support, screen] of [[left, leftScreen], [right, rightScreen]]) {
+    const supportBottom = screen.y + 12 * 1.4 + (support.support === "roller" ? 4 : 0);
+    ctx.moveTo(screen.x, y);
+    ctx.lineTo(screen.x, supportBottom - 2);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawSupportSpanDimension(ctx, height) {
+  const dimension = supportSpanDimensionGeometry(height);
+  if (!dimension) return;
+  const { leftScreen, rightScreen, span, y } = dimension;
+  const x1 = leftScreen.x;
+  const x2 = rightScreen.x;
+  ctx.save();
+  ctx.strokeStyle = "#38bdf8";
+  ctx.fillStyle = "#38bdf8";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(x1, y);
+  ctx.lineTo(x2, y);
+  ctx.moveTo(x1, y - 5);
+  ctx.lineTo(x1, y + 5);
+  ctx.moveTo(x2, y - 5);
+  ctx.lineTo(x2, y + 5);
+  ctx.moveTo(x1 + 7, y - 4);
+  ctx.lineTo(x1, y);
+  ctx.lineTo(x1 + 7, y + 4);
+  ctx.moveTo(x2 - 7, y - 4);
+  ctx.lineTo(x2, y);
+  ctx.lineTo(x2 - 7, y + 4);
+  ctx.stroke();
+
+  const label = formatDistanceWithUnit(span);
+  ctx.font = "600 12px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "bottom";
+  const labelWidth = ctx.measureText(label).width + 12;
+  const labelX = (x1 + x2) / 2;
+  const labelY = y - 5;
+  ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
+  ctx.fillRect(labelX - labelWidth / 2, labelY - 17, labelWidth, 20);
+  ctx.strokeStyle = "#38bdf8";
+  ctx.strokeRect(labelX - labelWidth / 2, labelY - 17, labelWidth, 20);
+  ctx.fillStyle = "#e0f2fe";
+  ctx.fillText(label, labelX, labelY - 2);
+  ctx.restore();
+}
 function draw() {
   const rect = canvas.parentElement.getBoundingClientRect();
   const w = rect.width;
@@ -97,6 +223,7 @@ function draw() {
     ctx.lineTo(w, sy);
     ctx.stroke();
   }
+  drawSupportSpanExtensionLines(ctx, h);
   if (state.ui.tool === "member" && state.ui.memberStartNodeId) {
     const startNode = getNodeById(state.ui.memberStartNodeId);
     if (startNode) {
@@ -257,6 +384,7 @@ function draw() {
     ctx.fillStyle = "#e2e8f0";
     ctx.fillText(n.id, sp.x + 9, sp.y - 8);
   }
+  drawSupportSpanDimension(ctx, h);
   const cw = snapPoint(state.ui.cursorWorld);
   document.getElementById("hudText").textContent =
     `Coords: (${formatDistanceWithUnit(cw.x)}, ${formatDistanceWithUnit(cw.y)}) | Zoom: ${Math.round(state.ui.zoom * 100)}% | Tool: ${state.ui.tool.toUpperCase()}`;
@@ -265,6 +393,7 @@ function draw() {
 function renderSolverStatus() {
   const statusEl = document.getElementById("solverStatus");
   statusEl.textContent = state.solver.message;
+  renderBridgeWeightStatus();
   if (!state.solver.valid) {
     statusEl.className = "status-banner status-warn";
   } else if (state.solver.failedMembers.length > 0) {
@@ -274,6 +403,21 @@ function renderSolverStatus() {
   } else {
     statusEl.className = "status-banner status-ok";
   }
+}
+
+function renderBridgeWeightStatus() {
+  const weightEl = document.getElementById("bridgeWeightStatus");
+  if (!weightEl) return;
+  const { parts, isTestLayout } = buildAllCutParts();
+  if (isTestLayout || parts.length === 0) {
+    weightEl.hidden = true;
+    return;
+  }
+  const gramsPerCm2 = Number(state.settings.gramsPerCm2);
+  weightEl.textContent = gramsPerCm2 > 0
+    ? `Estimated weight: ${estimateBridgeWeightGrams(parts).toFixed(1)} g (kerf not subtracted)`
+    : "Estimated weight: enter material g/cm² in Cut Layout.";
+  weightEl.hidden = false;
 }
 
 function renderForceTable() {
@@ -453,8 +597,8 @@ function syncUI() {
         </div>
         <div class="member-force-summary" id="selectedMemberForceSummary" aria-label="Member forces and capacity"></div>
         ${slider("propBodyWidth", "Body Width", Math.min(MIN_BODY_WIDTH, shape.body), Math.max(MAX_BODY_WIDTH, shape.body), shape.body)}
-        ${slider("propEndDiameter", "End Diameter", Math.max(MIN_END_DIAMETER, shape.body), Math.max(MAX_END_DIAMETER, shape.endDiameter), shape.endDiameter)}
-        <div class="field-row"><span>Hole-to-Edge Distance (derived, <span data-distance-unit-label>${distanceUnitLabel()}</span>)</span><strong id="propHoleToEdgeDistanceLabel">${formatDistanceWithUnit((shape.endDiameter - MEMBER_HOLE_DIAM_IN) / 2)}</strong></div>
+        ${slider("propEndDiameter", "End Diameter", minimumMemberEndDiameterIn(shape.body), Math.max(MAX_END_DIAMETER, shape.endDiameter, minimumMemberEndDiameterIn(shape.body)), shape.endDiameter)}
+        <div class="field-row"><span>Hole-to-Edge Distance (derived, <span data-distance-unit-label>${distanceUnitLabel()}</span>)</span><strong id="propHoleToEdgeDistanceLabel">${formatDistanceWithUnit((shape.endDiameter - memberHoleDiameterIn()) / 2)}</strong></div>
         ${slider("propFillet", "Fillet Radius", 0, 1, shape.fillet, shape.end <= shape.body / 2 + 1e-6)}
         <p class="hint" id="propShapeNote"></p>
         <div class="btn-row"><button id="resetShapeBtn">Reset Shape</button></div>
@@ -481,15 +625,15 @@ function syncUI() {
       };
       const syncShapeControls = () => {
         const live = memberShape(m);
-        const holeToEdgeDistance = (live.endDiameter - MEMBER_HOLE_DIAM_IN) / 2;
+        const holeToEdgeDistance = (live.endDiameter - memberHoleDiameterIn()) / 2;
         const bodyMin = Math.min(MIN_BODY_WIDTH, live.body);
         const bodyMax = Math.max(MAX_BODY_WIDTH, live.body);
-        const diameterMax = Math.max(MAX_END_DIAMETER, live.endDiameter);
+        const diameterMax = Math.max(MAX_END_DIAMETER, live.endDiameter, minimumMemberEndDiameterIn(live.body));
         const bodyMinDisplay = formatDistanceInput(bodyMin), bodyMaxDisplay = formatDistanceInput(bodyMax);
         bodySlider.min = bodyValue.min = bodyMinDisplay;
         bodySlider.max = bodyValue.max = bodyMaxDisplay;
         bodySlider.value = bodyValue.value = formatDistanceInput(live.body);
-        endDiameterSlider.min = endDiameterValue.min = formatDistanceInput(Math.max(MIN_END_DIAMETER, live.body));
+        endDiameterSlider.min = endDiameterValue.min = formatDistanceInput(minimumMemberEndDiameterIn(live.body));
         endDiameterSlider.max = endDiameterValue.max = formatDistanceInput(diameterMax);
         endDiameterSlider.value = endDiameterValue.value = formatDistanceInput(live.endDiameter);
         filletSlider.min = filletValue.min = formatDistanceInput(0);
@@ -505,14 +649,14 @@ function syncUI() {
         const min = Math.min(MIN_BODY_WIDTH, m.bodyWidth);
         const max = Math.max(MAX_BODY_WIDTH, m.bodyWidth);
         m.bodyWidth = Math.min(max, Math.max(min, value));
-        if (m.endDiameter < Math.max(MIN_END_DIAMETER, m.bodyWidth)) m.endDiameter = Math.max(MIN_END_DIAMETER, m.bodyWidth);
+        if (m.endDiameter < minimumMemberEndDiameterIn(m.bodyWidth)) m.endDiameter = minimumMemberEndDiameterIn(m.bodyWidth);
         syncShapeControls();
         return true;
       };
       const setEndDiameter = value => {
         if (!Number.isFinite(value)) return false;
-        const max = Math.max(MAX_END_DIAMETER, m.endDiameter, m.bodyWidth);
-        m.endDiameter = Math.min(max, Math.max(MIN_END_DIAMETER, m.bodyWidth, value));
+        const max = Math.max(MAX_END_DIAMETER, m.endDiameter, minimumMemberEndDiameterIn(m.bodyWidth));
+        m.endDiameter = Math.min(max, Math.max(minimumMemberEndDiameterIn(m.bodyWidth), value));
         syncShapeControls();
         return true;
       };
@@ -555,7 +699,7 @@ function syncUI() {
       syncShapeControls();
       document.getElementById("resetShapeBtn").addEventListener("click", () => {
         m.bodyWidth = 0.5;
-        m.endDiameter = 0.5;
+        m.endDiameter = defaultMemberEndDiameterIn(m.bodyWidth);
         delete m.filletR;
         solveAndUpdate();
       });

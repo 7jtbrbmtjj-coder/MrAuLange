@@ -97,7 +97,7 @@ function computeJointAssembly() {
     while (used.has(i.layer)) i.layer++;
     done.push(i);
   }
-  const t = state.settings.useTestData ? SHEET_THICKNESS : Math.max(0.01, Number(state.settings.thickness) || SHEET_THICKNESS);
+  const t = activeSheetThicknessIn();
   const gap = Math.max(0.5, Number(state.settings.sideGap) || 2);
   const joints = state.nodes
     .map(n => {
@@ -114,7 +114,7 @@ function computeJointAssembly() {
   const clashes = [];
   for (const { n } of joints) {
     for (const i of items) {
-      if (i.m.a !== n.id && i.m.b !== n.id && pointSegDist(n, i.a, i.b) < memberShape(i.m).end + MEMBER_HOLE_RADIUS_IN) {
+      if (i.m.a !== n.id && i.m.b !== n.id && pointSegDist(n, i.a, i.b) < memberShape(i.m).end + memberHoleRadiusIn()) {
         clashes.push(`${i.m.id} is in the way of the cross-support at ${n.id}`);
       }
     }
@@ -214,12 +214,13 @@ function addMember(nodeAId, nodeBId) {
     m => (m.a === nodeAId && m.b === nodeBId) || (m.a === nodeBId && m.b === nodeAId)
   );
   if (duplicate) return null;
+  const bodyWidth = Math.max(MIN_BODY_WIDTH, Number(state.settings.defaultWidth) || 0.5);
   const member = {
     id: "M" + state.nextMemberNum++,
     a: nodeAId,
     b: nodeBId,
-    bodyWidth: Math.max(MIN_BODY_WIDTH, Number(state.settings.defaultWidth) || 0.5),
-    endDiameter: Math.max(MIN_END_DIAMETER, Number(state.settings.defaultWidth) || 0.5),
+    bodyWidth,
+    endDiameter: defaultMemberEndDiameterIn(bodyWidth),
     tensileN: Number(state.settings.defaultTensileN) || 500,
     compressiveN: Number(state.settings.defaultCompressiveN) || 300,
     forceN: 0,

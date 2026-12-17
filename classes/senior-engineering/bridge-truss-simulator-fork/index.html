@@ -42,6 +42,7 @@
       <button id="openCutLayoutBtn">Cut Layout</button>
       <button id="openTestDataBtn">Test Data</button>
       <button id="open3dBtn">3D View</button>
+      <button id="openCrossMembersBtn">Cross Members</button>
       <div class="toolbar-end">
       <details class="settings-dropdown" id="settingsDropdown">
         <summary aria-haspopup="true">Settings</summary>
@@ -73,8 +74,6 @@
               <span>Deflection Scale</span>
               <input type="number" id="deflectScale" step="5" min="1" value="40">
             </div>
-            <label class="field-row" title="Inside distance between the two truss sides"><span>Bridge Width (<span data-distance-unit-label>mm</span>):</span> <input type="number" id="bridgeWidthInput" style="width:70px">
-      </label>
           </section>
           <section class="settings-pane" id="unitsPane" role="tabpanel" aria-labelledby="unitsTab" hidden>
             <div class="field-row">
@@ -128,6 +127,7 @@
       <canvas id="trussCanvas" width="1350" height="701"></canvas>
       <div class="canvas-status-stack">
         <div class="status-banner status-warn" id="solverStatus">Add at least 2 nodes and 1 member.</div>
+        <div class="status-banner weight-banner" id="bridgeWeightStatus" role="status" aria-live="polite" hidden></div>
         <details class="canvas-legend">
           <summary>Force Vibrancy Legend</summary>
           <div class="card legend-scale">
@@ -199,6 +199,40 @@
     </aside>
   </main>
 
+  <div class="modal-backdrop" id="crossMembersModal">
+    <div class="modal-box cross-member-settings-box" role="dialog" aria-modal="true" aria-labelledby="crossMembersTitle">
+      <div class="modal-header">
+        <div>
+          <strong id="crossMembersTitle">Cross Member Settings</strong>
+          <div class="hint">These dimensions apply to all cross-supports and are saved with the design.</div>
+        </div>
+        <button id="closeCrossMembersBtn" type="button">Close</button>
+      </div>
+      <div class="modal-controls cross-member-settings-controls">
+        <label title="Inside distance between the two truss sides">
+          Bridge Width (<span data-distance-unit-label>mm</span>):
+          <input type="number" id="crossBridgeWidthInput" step="any">
+        </label>
+        <label title="Width of the center section of each cross-support">
+          Cross Member Width (<span data-distance-unit-label>mm</span>):
+          <input type="number" id="crossCenterWidthInput" step="any">
+        </label>
+        <label title="Width of each tenon; cannot exceed the cross-member width">
+          Tenon Width (<span data-distance-unit-label>mm</span>):
+          <input type="number" id="crossTenonWidthInput" step="any">
+        </label>
+        <label title="Additional diameter clearance beyond the tenon's rectangular cross-section diagonal">
+          Hole Clearance (<span data-distance-unit-label>mm</span>, diameter):
+          <input type="number" id="tenonClearanceInput" step="any" min="0">
+        </label>
+      </div>
+      <div class="cross-member-settings-help">
+        <p>Member holes are sized to the tenon cross-section diagonal plus the clearance above. Current member hole diameter: <strong id="crossHoleDiameterDisplay"></strong>.</p>
+        <p class="hint">When the hole size changes, existing member ends adjust to preserve their current hole-to-edge distance, subject to the minimum end size. Tapered pin slots are unchanged.</p>
+      </div>
+    </div>
+  </div>
+
   <!-- Cut Layout Modal -->
   <div class="modal-backdrop" id="cutLayoutModal">
     <div class="modal-box">
@@ -225,6 +259,10 @@
         <label>
           Kerf Offset (<span data-distance-unit-label>mm</span>):
           <input type="number" id="kerfOffsetInput" step="any" min="0" max="1" value="0" title="Per-side offset applied to cut contours and packing; zero disables compensation">
+        </label>
+        <label>
+          Material (g/cm²):
+          <input type="number" id="gramsPerCm2Input" step="any" min="0" value="" placeholder="0" title="Mass of the sheet material per square centimetre; used to estimate bridge weight">
         </label>
         <label title="Choose whether parts keep the selected spacing or share coincident cut lines">
           Layout Mode:

@@ -27,7 +27,7 @@ function buildAllCutParts() {
       kind: "cross",
       label: `X-${j.n.id}`,
       length: Number(j.totalLength.toFixed(4)),
-      width: CROSS_CENTER_W,
+      width: crossCenterWidthIn(),
       shoulderSpan: Number(j.shoulderSpan.toFixed(4)),
       tenonEachSide: Number(j.tenonEachSide.toFixed(4))
     });
@@ -45,12 +45,38 @@ function buildAllCutParts() {
     parts.push({
       kind: "spacer",
       label: `S${s}`,
-      length: SPACER_OUTER_DIAM,
-      width: SPACER_OUTER_DIAM
+      length: spacerOuterDiameterIn(),
+      width: spacerOuterDiameterIn()
     });
   }
   parts.sort((a, b) => Math.max(b.length, b.width) - Math.max(a.length, a.width));
   return { parts, jointCount: joints.length, spacerCount: totalSpacers, pinCount: joints.length * 2 };
+}
+
+const IN2_TO_CM2 = 6.4516;
+function polygonArea(pts) {
+  let a = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length];
+    a += x1 * y2 - x2 * y1;
+  }
+  return Math.abs(a) / 2;
+}
+// Net material area (in²) of every cut part: outline minus holes and slots. Ignores kerf.
+function totalPartAreaIn2(parts) {
+  const holeA = Math.PI * memberHoleRadiusIn() ** 2;
+  const slotA = CROSS_PIN_SLOT_LENGTH * CROSS_PIN_SLOT_WIDTH - (4 - Math.PI) * CROSS_PIN_SLOT_R ** 2;
+  let area = 0;
+  for (const p of parts) {
+    area += polygonArea(partOutlinePoints(p, false));
+    if (p.kind === "member") area -= 2 * holeA;
+    else if (p.kind === "spacer") area -= holeA;
+    else if (p.kind === "cross") area -= 2 * slotA;
+  }
+  return area;
+}
+function estimateBridgeWeightGrams(parts) {
+  return totalPartAreaIn2(parts) * IN2_TO_CM2 * (Number(state.settings.gramsPerCm2) || 0);
 }
 
 function packPartsOnBoards(parts, boardCount, spacing) {
@@ -226,7 +252,7 @@ function buildCapsulePath(x, y, w, h) {
   }
 }
 function buildCrossSupportPath(x, y, w, h, tenonLen) {
-  const step = (CROSS_CENTER_W - CROSS_TENON_W) / 2;
+  const step = (crossCenterWidthIn() - crossTenonWidthIn()) / 2;
   if (!(h > w)) {
     const x0 = x, x1 = x + tenonLen, x2 = x + w - tenonLen, x3 = x + w;
     const yOuterTop = y, yTenonTop = y + step, yTenonBot = y + h - step, yOuterBot = y + h;
@@ -358,7 +384,7 @@ function addSplitParameters(a, b, c, d, values) {
   }
 }
 function crossPolygonPoints(item) {
-  const step = (CROSS_CENTER_W - CROSS_TENON_W) / 2;
+  const step = (crossCenterWidthIn() - crossTenonWidthIn()) / 2;
   if (!(item.h > item.w)) {
     const x0 = item.x, x1 = item.x + item.tenonEachSide, x2 = item.x + item.w - item.tenonEachSide, x3 = item.x + item.w;
     const yT0 = item.y, yT1 = item.y + step, yB1 = item.y + item.h - step, yB0 = item.y + item.h;
@@ -432,7 +458,7 @@ function partOutlinePoints(part, rotated) {
   if (part.kind === "member" || (part.kind === "test" && part.profile)) return memberPolygonPoints(item);
   if (part.kind === "cross") return crossPolygonPoints(item);
   if (part.kind === "pin") return pinPolygonPoints(item);
-  if (part.kind === "spacer") return circlePolygonPoints(item.w / 2, item.h / 2, SPACER_OUTER_R);
+  if (part.kind === "spacer") return circlePolygonPoints(item.w / 2, item.h / 2, item.w / 2);
   if (part.kind === "test") return testRoundedRectPoints(item);
   return [[0, 0], [item.w, 0], [item.w, item.h], [0, item.h]];
 }
@@ -463,7 +489,7 @@ function itemOutlinePoints(item) {
   if (item.kind === "test" && !item.profile) return testRoundedRectPoints(item);
   if (item.kind === "cross") return crossPolygonPoints(item);
   if (item.kind === "pin") return pinPolygonPoints(item);
-  if (item.kind === "spacer") return circlePolygonPoints(item.x + item.w / 2, item.y + item.h / 2, SPACER_OUTER_R);
+  if (item.kind === "spacer") return circlePolygonPoints(item.x + item.w / 2, item.y + item.h / 2, item.w / 2);
   return memberPolygonPoints(item);
 }
 function itemOutlinePath(item, distance = 0) {
@@ -506,6 +532,14 @@ function roundedRectCutMarkup(x, y, w, h, radius, kerfOffset, isForExport, fill)
   return `${nominalFill}<rect x="${(x + kerfOffset).toFixed(5)}" y="${(y + kerfOffset).toFixed(5)}" width="${insetW.toFixed(5)}" height="${insetH.toFixed(5)}" rx="${Math.max(0, radius - kerfOffset).toFixed(5)}" fill="none" stroke="#ff0000" stroke-width="${isForExport ? "0.008" : "0.025"}" />`;
 }
 function testRoundedRectPoints(item) {
+  if (item.testType === "compression") {
+    return [
+      [item.x, item.y],
+      [item.x + item.w, item.y],
+      [item.x + item.w, item.y + item.h],
+      [item.x, item.y + item.h]
+    ];
+  }
   const r = Math.min(.12, item.h / 4), n = 6, pts = [];
   const corners = [
     [item.x + item.w - r, item.y + r, -Math.PI / 2],
@@ -610,13 +644,13 @@ function buildBoardSVGString(board, isForExport = false) {
       if (item.testType === "hole") {
         const hx = item.rotated ? cx : item.x + item.holeOffset;
         const hy = item.rotated ? item.y + item.holeOffset : cy;
-        holes = circularCutMarkup(hx, hy, MEMBER_HOLE_RADIUS_IN, kerfOffset, isForExport, "#fff");
+        holes = circularCutMarkup(hx, hy, memberHoleRadiusIn(), kerfOffset, isForExport, "#fff");
       }
       return `${outline}${holes}${testLabelSvg(item, cx, cy)}`;
     }
     if (item.kind === "spacer") {
-      return `${circularOuterMarkup(cx, cy, SPACER_OUTER_R, kerfOffset, isForExport, sharedLineMode, "#f1f5f9", strokeW)}
-        ${circularCutMarkup(cx, cy, MEMBER_HOLE_RADIUS_IN, kerfOffset, isForExport, "#ffffff")}`;
+      return `${circularOuterMarkup(cx, cy, spacerOuterRadiusIn(), kerfOffset, isForExport, sharedLineMode, "#f1f5f9", strokeW)}
+        ${circularCutMarkup(cx, cy, memberHoleRadiusIn(), kerfOffset, isForExport, "#ffffff")}`;
     }
     if (item.kind === "pin") {
       return outerCutMarkup(item, kerfOffset, isForExport, sharedLineMode, "#fef3c7", strokeW);
@@ -654,8 +688,8 @@ function buildBoardSVGString(board, isForExport = false) {
     const fontSize = Math.min(0.20, Math.max(0.09, Math.min(item.w, item.h, item.bodyWidth) * 0.45));
     const outline = outerCutMarkup(item, kerfOffset, isForExport, sharedLineMode, "#e0f2fe", strokeW);
     return `${outline}
-      ${circularCutMarkup(hole1.x, hole1.y, MEMBER_HOLE_RADIUS_IN, kerfOffset, isForExport, "#ffffff")}
-      ${circularCutMarkup(hole2.x, hole2.y, MEMBER_HOLE_RADIUS_IN, kerfOffset, isForExport, "#ffffff")}
+      ${circularCutMarkup(hole1.x, hole1.y, memberHoleRadiusIn(), kerfOffset, isForExport, "#ffffff")}
+      ${circularCutMarkup(hole2.x, hole2.y, memberHoleRadiusIn(), kerfOffset, isForExport, "#ffffff")}
       ${singleLineTextSvg(item.label, cx, cy, Math.max(.07, fontSize * .75), item.rotated)}`;
   }).join("");
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${sheetW}in" height="${sheetH}in" viewBox="0 0 ${sheetW} ${sheetH}" class="board-preview-svg">
@@ -798,8 +832,10 @@ function renderCutLayoutModal() {
   const kerfSubtitle = state.settings.kerfOffset > 0
     ? ` · ${formatKerfOffsetWithUnit(state.settings.kerfOffset)} kerf offset per side`
     : "";
-  document.getElementById("cutLayoutSubtitle").textContent = `${formatDistanceWithUnit(state.settings.sheetWidth)} × ${formatDistanceWithUnit(state.settings.sheetHeight)} sheets · Members, Cross-Supports, ${formatDistanceWithUnit(SPACER_OUTER_DIAM)} Spacers & Tapered Pins${kerfSubtitle}`;
+  document.getElementById("cutLayoutSubtitle").textContent = `${formatDistanceWithUnit(state.settings.sheetWidth)} × ${formatDistanceWithUnit(state.settings.sheetHeight)} sheets · Members, Cross-Supports, ${formatDistanceWithUnit(spacerOuterDiameterIn())} Spacers & Tapered Pins${kerfSubtitle}`;
   document.getElementById("layoutModeInput").value = state.settings.layoutMode;
+  const gramsInput = document.getElementById("gramsPerCm2Input");
+  if (document.activeElement !== gramsInput) gramsInput.value = state.settings.gramsPerCm2 || "";
   setDistanceInput(document.getElementById("partSpacingInput"), state.settings.layoutMode === "shared-line" ? 0 : state.settings.partSpacing, DISTANCE_SETTING_SPECS.partSpacing);
   document.getElementById("partSpacingInput").disabled = state.settings.layoutMode === "shared-line";
   setDistanceInput(document.getElementById("sheetWidthInput"), state.settings.sheetWidth, DISTANCE_SETTING_SPECS.sheetWidth);
@@ -822,8 +858,13 @@ function renderCutLayoutModal() {
   if (oversized.length === 0 && unplaced.length === 0) {
     const pieceSummary = isTestLayout
       ? `${parts.length} test pieces`
-      : `${parts.length} pieces (${state.members.length * 2} members w/ ${formatDistanceWithUnit(MEMBER_HOLE_DIAM_IN)} holes, ${jointCount} cross-supports w/ ${formatDistanceWithUnit(CROSS_PIN_SLOT_WIDTH)} × ${formatDistanceWithUnit(CROSS_PIN_SLOT_LENGTH)} pin slots, ${spacerCount} ${formatDistanceWithUnit(SPACER_OUTER_DIAM)} spacers, ${pinCount} tapered pins)`;
+      : `${parts.length} pieces (${state.members.length * 2} members w/ ${formatDistanceWithUnit(memberHoleDiameterIn())} holes, ${jointCount} cross-supports w/ ${formatDistanceWithUnit(crossCenterWidthIn())} centers, ${formatDistanceWithUnit(crossTenonWidthIn())} tenons, ${formatDistanceWithUnit(CROSS_PIN_SLOT_WIDTH)} × ${formatDistanceWithUnit(CROSS_PIN_SLOT_LENGTH)} pin slots, ${spacerCount} ${formatDistanceWithUnit(spacerOuterDiameterIn())} spacers, ${pinCount} tapered pins)`;
     alertHtml = `<div class="cut-alert ok">All <strong>${pieceSummary}</strong> fit onto <strong>${state.settings.boardCount}</strong> ${formatDistanceWithUnit(state.settings.sheetWidth)} × ${formatDistanceWithUnit(state.settings.sheetHeight)} board(s).</div>`;
+  }
+  if (!isTestLayout) {
+    alertHtml += state.settings.gramsPerCm2 > 0
+      ? `<div class="cut-alert ok">Estimated bridge weight: <strong>${estimateBridgeWeightGrams(parts).toFixed(1)} g</strong> (all ${parts.length} pieces, kerf not subtracted)</div>`
+      : `<div class="cut-alert">Enter the material's g/cm² to see an estimated bridge weight.</div>`;
   }
   const boardsHtml = boards.map(b => `
     <div class="board-card">

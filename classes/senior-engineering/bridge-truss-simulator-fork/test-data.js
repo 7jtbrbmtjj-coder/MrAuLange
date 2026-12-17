@@ -175,7 +175,9 @@ function renderTestDataModal() {
   hHead.appendChild(hCorner);
   td.hole.offsets.forEach(off => {
     const th = document.createElement("th");
-    th.textContent = formatDistanceWithUnit(holeToEdgeDistanceFromCenterOffset(off));
+    const distance = holeToEdgeDistanceFromCenterOffset(off);
+    th.textContent = distance > 0 ? formatDistanceWithUnit(distance) : "Too small";
+    if (distance <= 0) th.title = "This stored offset is too small for the current member hole diameter.";
     hHead.appendChild(th);
   });
   holeTbl.appendChild(hHead);
@@ -187,7 +189,10 @@ function renderTestDataModal() {
     const tdCell = document.createElement("td");
     const key = String(off);
     const distance = holeToEdgeDistanceFromCenterOffset(off);
-    makeCellButton(tdCell, "hole", key, `Hole tear-out: ${formatDistanceWithUnit(distance)} hole-to-edge distance`, td.hole.trials[key]);
+    const label = distance > 0
+      ? `Hole tear-out: ${formatDistanceWithUnit(distance)} hole-to-edge distance`
+      : "Stored hole offset is too small for the current hole diameter";
+    makeCellButton(tdCell, "hole", key, label, td.hole.trials[key]);
     hRow.appendChild(tdCell);
   });
   holeTbl.appendChild(hRow);
@@ -237,12 +242,12 @@ function generateHoleTearoutSvg(centerOffsetIn=TEST_SPECIMEN_DIMENSIONS.hole.def
   // Match the bridge-member end profile: a circular end centered on the
   // pin hole, blending into a straight-sided member body.
   const dimensions = TEST_SPECIMEN_DIMENSIONS.hole;
-  const endOffset = Math.max(MEMBER_HOLE_RADIUS_IN + 0.001, Number(centerOffsetIn) || dimensions.defaultCenterOffsetIn);
+  const endOffset = Math.max(memberHoleRadiusIn() + MIN_HOLE_EDGE_OFFSET_IN, Number(centerOffsetIn) || dimensions.defaultCenterOffsetIn);
   const holeToEdgeDistance = holeToEdgeDistanceFromCenterOffset(endOffset);
   const cx = 100, cy = 62;
   const scale = 60; // SVG units per inch
   const endR = endOffset * scale;
-  const holeR = MEMBER_HOLE_RADIUS_IN * scale;
+  const holeR = memberHoleRadiusIn() * scale;
   const bodyHalf = Math.min(dimensions.bodyWidthIn / 2 * scale, endR);
   const joinX = cx + Math.sqrt(Math.max(0, endR * endR - bodyHalf * bodyHalf));
   const top = cy - bodyHalf, bottom = cy + bodyHalf;
@@ -373,7 +378,7 @@ function importTestDataCSV(csvText) {
       const centerOffset = holeDistanceBasis === "hole-edge-to-end-edge"
         ? centerOffsetFromHoleToEdgeDistance(d1)
         : d1;
-      if (!(centerOffset > HOLE_RADIUS_IN)) continue;
+      if (!(centerOffset > memberHoleRadiusIn())) continue;
       addUniqueSorted(target.hole.offsets, centerOffset);
       const key = String(centerOffset);
       target.hole.trials[key] ??= [];

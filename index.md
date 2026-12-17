@@ -15,3 +15,6 @@ Welcome! Choose a class to explore its projects and resources.
 
 - [Teams Rubric Maker](Tools/Teams_Rubric_Builder.html)
 
+## Other tools
+- [Box Grid Generator](Tools/Box_Grid_Generator.html)
+

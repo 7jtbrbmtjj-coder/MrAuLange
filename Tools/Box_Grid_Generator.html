@@ -1,0 +1,1046 @@
+<!doctype html>
+<!--
+README FOR EDITING  (read this first, then search for the function you need)
+Keep it current when behaviour or structure changes.
+
+WHAT IT IS
+Single-file generator for laser-cut, finger-jointed boxes that pin into a holed baseplate.
+No build step. Only dependency: three.js r128 from cdnjs, used by the 3D view alone.
+User: 3.2 mm MDF, xTool P3 (bed 915 x 458 mm). Exports SVG in mm: red = cut, blue = score.
+
+LAYOUT OF THIS FILE
+<style>, then sidebar/main markup, then one <script>. Script order:
+  geometry helpers   oddNear, features, clean, offset
+  walls, label       endFinger, wall, wallLab, wallFor, labelOutline, labelPlace, FONT, glyph, labelText
+  floor, baseplate   floorPanel, grid, pieces, splitPlate, plate
+  inside panels      tabCentres, slots, panelOutline, usable, circles, spacingText, cutouts, panelWarnings
+  SVG import, UI     simplify, importSVG, boxes[], activeBox, boxUI, panels[], panelUI, changed
+  output             boxParts, layout, svg
+  state, render      read, problems (blocks download), plateText, render
+  3D                 show3d, buildBoxGroup, label, dimensions, draw, 3D drag/select
+  persistence        save / restore in localStorage key 'gridbox' (end of script)
+
+GEOMETRY RULES (mm)
+- Grid pitch P=42. Box outer = cells*P - G (G=0.5 gap between boxes). h = floor underside to rim.
+- Baseplate holes H=8.25 square, centred on grid lines halfway along each cell edge.
+  Two neighbouring boxes share a hole: 2T+G must be <= H.
+- One locating pin per cell edge: W=7.25 wide, E=3 longer than the other fingers.
+- bottom(n,pinned,c) gives the floor-to-wall tabs and pins. Half sizes: back/right walls have no pins.
+- features(n,c) gives the finger intervals along the label edge. The label strip and wall tops
+  use it, so change it with care. Its pattern is symmetric, and corners stay with the floor.
+- Front/back walls own even corner-finger segments (from the bottom), left/right walls own odd ones.
+- Label: strip lw=13 wide (includes wall), top flush with rim, on edge '', back, front, left or right.
+- Inside panels: q.z = height above floor top; 12 mm tabs (less on a small pitch) through wall slots.
+- usable(c) = inner area minus the label strip. Holes and SVG art are laid out inside it.
+
+DATA
+- boxes[]: array of box objects {nx, ny, h, edge, ltext, lh, lw, panels[], gx, gy}.
+  activeBox = index into boxes[]. Global inputs (px, py, T, k, bed, bedh, P, H, W, E, G, F, C, unit) live in DOM.
+- c = read(): returns global settings plus `boxes` array and active box properties merged at top level for single-box helpers.
+- panel q = {z, cols, rows, d, sw, ox, oy, art, name}; art = {w, h, mm, lines:[{pts, closed}]}.
+
+PATH CONVENTIONS
+- A path is [[x,y],...] with y up. svg() receives paths already flipped by layout().
+- Flags on the array: .open (not closed), .score (engrave line). Copy them when mapping a path.
+- A part is an array of paths that move together; holes and engraving first, outline last.
+- offset() only works on counter-clockwise rectilinear outlines. Kerf: outlines +k/2, holes -k/2.
+  Imported SVG art and label text are not kerf-adjusted.
+
+CHECKING A CHANGE
+With kerf ignored, floor + 4 walls + label must fill every point of the box shell exactly once
+(no overlaps, no gaps). Load in headless Chromium, call wallFor/floorPanel/labelOutline and sample.
+-->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gridbox laser generator</title>
+<style>
+[hidden]{display:none!important}
+:root{--bg:#eef0ee;--panel:#fff;--fg:#1c2320;--mute:#5d6a64;--line:#cfd6d2;--cut:#c8261b;--acc:#1f6f5c}
+@media (prefers-color-scheme:dark){:root{--bg:#151a18;--panel:#1e2522;--fg:#e6ece9;--mute:#9aa8a1;--line:#35403b;--cut:#ff7a6b;--acc:#5cc2a6;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,sans-serif;display:grid;grid-template-columns:270px minmax(0,1fr);min-height:100vh}
+aside{background:var(--panel);border-right:1px solid var(--line);padding:16px;max-height:100vh;overflow-y:auto;position:sticky;top:0}
+main{padding:16px;display:flex;flex-direction:column;gap:12px}
+h1{font-size:18px;margin:0 0 4px}
+.in{color:var(--mute);font-size:12px;text-align:right;margin:-2px 0 8px;font-variant-numeric:tabular-nums}
+h2{font-size:13px;margin:18px 0 6px;color:var(--acc)}
+details{margin:0}
+summary{font-size:13px;margin:18px 0 6px;color:var(--acc);font-weight:700;cursor:pointer;user-select:none;list-style:none;display:flex;align-items:center;gap:5px}
+summary::-webkit-details-marker{display:none}
+summary::before{content:'▸';font-size:11px;line-height:1;transition:transform .15s ease;display:inline-block}
+details[open]>summary::before{transform:rotate(90deg)}
+label{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:5px 0}
+select{font:inherit;width:84px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:4px}
+input{width:84px;font:inherit;padding:3px 6px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:4px;text-align:right}
+button{font:inherit;padding:6px 12px;border:1px solid var(--line);background:var(--panel);color:var(--fg);border-radius:4px;cursor:pointer}
+button[aria-pressed=true]{border-color:var(--acc);color:var(--acc);font-weight:600}
+button.go{background:var(--acc);border-color:var(--acc);color:var(--panel);font-weight:600}
+button:disabled{opacity:.4;cursor:default}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.bar .go{margin-left:auto}
+#msg{color:var(--cut);font-weight:600}
+#info{color:var(--mute);font-variant-numeric:tabular-nums}
+#view{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:12px;flex:1}
+#view svg{overflow:visible;width:100%;height:auto;max-height:75vh}
+#view path{stroke:var(--cut);stroke-width:1.2;fill:none;vector-effect:non-scaling-stroke}
+@media(max-width:640px){body{display:block}aside{position:static;max-height:none;overflow-y:visible}}
+.card{border:1px solid var(--line);border-radius:4px;padding:6px 8px;margin:6px 0}
+.card input[type=file]{width:100%;text-align:left;font-size:12px}
+.card .head{display:flex;justify-content:space-between;align-items:center}
+.card button{padding:1px 8px}
+.boxlist{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
+.boxlist button{padding:3px 8px;font-size:12px}
+#view path.score{stroke:#2f7de1}
+</style></head><body>
+<aside>
+<h1>Gridbox</h1>
+<div>Finger jointed boxes on a pinned grid. Sizes in mm unless noted.</div>
+<!-- All sidebar sections start collapsed without the open attribute -->
+<details>
+<summary>Boxes</summary>
+<div class="boxlist" id="boxlist"></div>
+<div class="bar" style="margin-bottom:8px">
+<button id="addBox">Add box</button>
+<button id="dupBox">Duplicate box</button>
+<button id="rmBox">Remove box</button>
+</div>
+<label>Width (cells)<input id="nx" type="number" min="0.5" step="0.5" value="1"></label>
+<div class="in" id="iw"></div>
+<label>Depth (cells)<input id="ny" type="number" min="0.5" step="0.5" value="1"></label>
+<div class="in" id="id"></div>
+<label>Height, without pins<input id="h" type="number" min="10" step="1" value="30"></label>
+<div class="in" id="ih"></div>
+<label>Grid X (cells)<input id="gx" type="number" step="0.5" value="0"></label>
+<label>Grid Y (cells)<input id="gy" type="number" step="0.5" value="0"></label>
+</details>
+<details>
+<summary>Label</summary>
+<label>Edge<select id="edge"><option value="">None</option><option value="back">Back</option><option value="front">Front</option><option value="left">Left</option><option value="right">Right</option></select></label>
+<label>Text<input id="ltext" type="text" maxlength="60" value="" style="width:150px;text-align:left"></label>
+<label>Text height<input id="lh" type="number" min="2" step="0.5" value="6"></label>
+<label>Strip width<input id="lw" type="number" min="1" step="0.5" value="13"></label>
+</details>
+<details>
+<summary>Inside panels</summary>
+<div id="panels"></div>
+<button id="addPanel">Add panel</button>
+</details>
+<details>
+<summary>Baseplate</summary>
+<label>Units<select id="unit"><option value="mm">mm</option><option value="in">inches</option></select></label>
+<label>Plate width<input id="px" type="number" min="0" step="any" value="252"></label>
+<label>Plate depth<input id="py" type="number" min="0" step="any" value="168"></label>
+</details>
+<details>
+<summary>Material and laser</summary>
+<label>Stock thickness<input id="T" type="number" step="0.05" value="3.2"></label>
+<label>Kerf (cut width)<input id="k" type="number" step="0.01" min="0" value="0.15"></label>
+<label>Bed width<input id="bed" type="number" step="1" value="915"></label>
+<label>Bed depth<input id="bedh" type="number" step="1" value="458"></label>
+</details>
+<details>
+<summary>Fit</summary>
+<label>Grid pitch<input id="P" type="number" step="0.5" value="42"></label>
+<label>Square hole<input id="H" type="number" step="0.05" value="8.25"></label>
+<label>Pin width<input id="W" type="number" step="0.05" value="7.25"></label>
+<label>Pin extra length<input id="E" type="number" step="0.1" value="3"></label>
+<label>Gap between boxes<input id="G" type="number" step="0.1" value="0.5"></label>
+<label>Floor finger, target<input id="F" type="number" step="0.1" value="3.2"></label>
+<label>Corner finger, target<input id="C" type="number" step="0.1" value="6.4"></label>
+</details>
+</aside>
+<main>
+<div class="bar">
+<button data-t="box" aria-pressed="true">Box parts</button>
+<button data-t="plate" aria-pressed="false">Baseplate</button>
+<button data-t="test" aria-pressed="false">Fit test</button>
+<button data-t="3d" aria-pressed="false">3D view</button>
+<button class="go" id="dl">Download SVG</button>
+</div>
+<div id="msg" role="alert"></div>
+<div id="info"></div>
+<div class="bar" id="pager" hidden><button id="prev">Previous sheet</button><span id="page"></span><button id="next">Next sheet</button></div>
+<div id="view"></div>
+<div id="view3d" hidden>
+<div class="bar" style="gap:16px">
+<label style="justify-content:flex-start">Explode<input id="ex" type="range" min="0" max="1" step="0.01" value="0" style="width:200px"></label>
+<label style="justify-content:flex-start"><input id="showdims" type="checkbox" style="width:auto" checked>Show dimensions</label>
+</div>
+<div id="stage" style="height:65vh;background:var(--panel);border:1px solid var(--line);border-radius:4px;touch-action:none;cursor:grab"></div>
+<div style="color:var(--mute)">Click a box to select, drag a box to move on grid, drag background to rotate, scroll to zoom.</div>
+</div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const oddNear=x=>Math.max(1,2*Math.round((x-1)/2)+1);
+
+// Floor-to-wall tabs: just one large indexing tab per whole cell. They stick out as pins only on
+// edges that lie on a grid line, because the plate has no holes under a half-cell edge.
+function bottom(n,pinned,c){
+  const full=Math.floor(n),L=n*c.P-c.G;
+  if(!full) return [[(L-c.W)/2,(L+c.W)/2,'t']];
+  return Array.from({length:full},(_,i)=>{const a=(i+.5)*c.P-c.G/2-c.W/2;return [a,a+c.W,pinned?'p':'t'];});
+}
+// Label-edge fingers of a wall n cells long: fingers ('f') and locating pins ('p')
+function features(n,c){
+  const L=n*c.P-c.G, N=oddNear((c.P-c.W)/c.F), s=(c.P-c.W)/N, out=[];
+  if(!Number.isInteger(n)){   // half sizes: an even, symmetric run of fingers
+    const a=c.T+2,M=oddNear((L-2*a)/s),w=(L-2*a)/M;
+    for(let j=0;j<M;j+=2) out.push([a+j*w,a+(j+1)*w,'f']);
+    return {L,list:out,s};
+  }
+  const end=c.P/2-c.G/2-c.W/2;
+  let k=Math.max(0,Math.floor((end-c.T-1)/s)); k-=k%2;   // even, so both corners stay with the floor
+  const first=c.P/2-c.G/2-c.W/2;
+  for(let j=k;j>=2;j-=2) out.push([first-j*s,first-(j-1)*s,'f']);
+  for(let i=0;i<n;i++){
+    const a=(i+.5)*c.P-c.G/2-c.W/2; out.push([a,a+c.W,'p']);
+    if(i<n-1) for(let j=1;j<N;j+=2) out.push([a+c.W+j*s,a+c.W+(j+1)*s,'f']);
+  }
+  const last=L-first;
+  for(let j=2;j<=k;j+=2) out.push([last+(j-1)*s,last+j*s,'f']);
+  return {L,list:out,s,corner:end-k*s};
+}
+function clean(p){
+  let changed=true;
+  while(changed){changed=false;
+    for(let i=0;i<p.length;i++){
+      const a=p[(i+p.length-1)%p.length],b=p[i],d=p[(i+1)%p.length];
+      const same=(u,v)=>Math.abs(u-v)<1e-6;
+      if((same(a[0],b[0])&&same(b[0],d[0]))||(same(a[1],b[1])&&same(b[1],d[1]))){p.splice(i,1);changed=true;break;}
+    }
+  }
+  return p;
+}
+// Kerf compensation for a counter-clockwise rectilinear outline (d>0 grows it)
+function offset(p,d){
+  return p.map((b,i)=>{
+    const a=p[(i+p.length-1)%p.length],n=p[(i+1)%p.length];
+    let x=b[0],y=b[1];
+    for(const [u,v] of [[a,b],[b,n]]){
+      if(Math.abs(u[0]-v[0])<1e-6) x=b[0]+Math.sign(v[1]-u[1])*d;
+      else y=b[1]-Math.sign(v[0]-u[0])*d;
+    }
+    return [x,y];
+  });
+}
+// owns=true: front/back wall, false: left/right wall.
+// lab says where the label strip rests: along the whole wall (full), or at its low or high end.
+function endFinger(c){const a=c.T+2;return [a,Math.min(a+5,c.lw-2)];}
+function wall(n,owns,c,lab={},pinned=true){
+  const f=features(n,c), L=f.L, T=c.T, h=c.h, low=h-T;
+  const loTop=lab.full||lab.lo?low:h, hiTop=lab.full||lab.hi?low:h;
+  const corner=top=>{const m=oddNear((top-T)/c.C);return {m,s:(top-T)/m};};
+  const A=corner(loTop),B=corner(hiTop);
+  const inset=j=>((j%2===0)===owns)?0:T;
+  const lo=inset(0), hi=L-inset(0), p=[[lo,T]];
+  for(const [a,b,t] of bottom(n,pinned,c)){const v=t==='p'?-c.E:0;p.push([a,T],[a,v],[b,v],[b,T]);}
+  p.push([hi,T]);
+  for(let j=0;j<B.m;j++) p.push([L-inset(j),T+j*B.s],[L-inset(j),T+(j+1)*B.s]);
+  if(lab.full){
+    for(const [a,b] of [...f.list].reverse()) p.push([b,low],[b,h],[a,h],[a,low]);
+  }else{
+    const [a,b]=endFinger(c);
+    if(lab.hi) p.push([L-a,low],[L-a,h],[L-b,h],[L-b,low],[L-c.lw,low],[L-c.lw,h]);
+    if(lab.lo) p.push([c.lw,h],[c.lw,low],[b,low],[b,h],[a,h],[a,low]);
+  }
+  for(let j=A.m-1;j>=0;j--) p.push([inset(j),T+(j+1)*A.s],[inset(j),T+j*A.s]);
+  return clean(p);
+}
+const wallLab=(side,c)=>({full:c.edge===side,
+  lo:c.edge===(side==='front'||side==='back'?'left':'front'),
+  hi:c.edge===(side==='front'||side==='back'?'right':'back')});
+const wallFor=(side,c)=>{
+  // front and left sit on grid lines; back and right only do when the box is a whole number of cells that way
+  const pinned=side==='front'||side==='left'||Number.isInteger(side==='back'?c.ny:c.nx);
+  return side==='front'||side==='back'?wall(c.nx,true,c,wallLab(side,c),pinned):wall(c.ny,false,c,wallLab(side,c),pinned);
+};
+
+// ---- label strip ----
+// Drawn with v=0 on the inner edge and v=lw on the outer wall, so text reads upright from inside.
+function labelOutline(c){
+  const f=features(c.edge==='left'||c.edge==='right'?c.ny:c.nx,c),L=f.L,T=c.T,W=c.lw,[a,b]=endFinger(c),p=[[0,0],[L,0]];
+  p.push([L,W-b],[L-T,W-b],[L-T,W-a],[L,W-a],[L,W]);
+  for(const [u,v] of [...f.list].reverse()) p.push([v,W],[v,W-T],[u,W-T],[u,W]);
+  p.push([0,W],[0,W-a],[T,W-a],[T,W-b],[0,W-b]);
+  return clean(p);
+}
+// where a point on the strip lands on the box, seen from above
+function labelPlace(c){
+  const X=c.nx*c.P-c.G,Y=c.ny*c.P-c.G,W=c.lw;
+  return {back:([u,v])=>[u,Y-W+v],front:([u,v])=>[X-u,W-v],left:([u,v])=>[W-v,u],right:([u,v])=>[X-W+v,Y-u]}[c.edge];
+}
+// single line lettering on a 4 wide, 6 tall grid: strokes split by spaces, points are x then y
+const FONT={A:'00 04 26 44 40,0242',B:'00063645443303,3342413000',C:'4536160501103041',D:'00062645412000',E:'46060040,0333',F:'460600,0333',
+G:'45361605011030414323',H:'0006,4046,0343',I:'1030,2026,1636',J:'4641301001',K:'0006,4602,1340',L:'060040',M:'0006234640',N:'00064046',
+O:'100105163645413010',P:'00063645443303',Q:'100105163645413010,2240',R:'00063645443303,2340',S:'453616050413334241301001',T:'0646,2620',
+U:'060110304146',V:'062046',W:'0610233046',X:'0046,0640',Y:'062346,2320',Z:'06460040',
+0:'100105163645413010,0145',1:'152620,1030',2:'05163645440040',3:'05163645443313,3342413010 01',4:'30360242',5:'460603334241301001',
+6:'4536160501103041423303',7:'064610',8:'13040516364544331302011030414233',9:'0110304145361605041343',
+'-':'1333','_':'0040','.':'2021','/':'0046',':':'2122,2425','+':'1333,2224','#':'1016,3036,0242,0444','(':'36242230',')':'16242210'};
+function glyph(ch){
+  const g=FONT[ch];if(!g) return [];
+  return g.split(',').map(t=>t.replace(/\s/g,'').match(/\d\d/g).map(q=>[+q[0],+q[1]]));
+}
+function labelText(c){
+  const text=c.ltext.toUpperCase().trim();if(!text) return [];
+  const L=(c.edge==='left'||c.edge==='right'?c.ny:c.nx)*c.P-c.G,room=c.lw-c.T-2,wide=L-2*c.T-4;
+  const units=text.length*6-2,k=Math.min(c.lh/6,room/6,wide/units);
+  const x0=(L-units*k)/2,y0=1+(room-6*k)/2;
+  return [...text].flatMap((ch,i)=>glyph(ch).map(st=>Object.assign(st.map(([x,y])=>[x0+(i*6+x)*k,y0+y*k]),{open:true,score:true})));
+}
+function floorPanel(c){
+  const X=c.nx*c.P-c.G, Y=c.ny*c.P-c.G, fx={list:bottom(c.nx,true,c)}, fy={list:bottom(c.ny,true,c)}, T=c.T, p=[[0,0]];
+  for(const [a,b] of fx.list) p.push([a,0],[a,T],[b,T],[b,0]);
+  p.push([X,0]);
+  for(const [a,b] of fy.list) p.push([X,a],[X-T,a],[X-T,b],[X,b]);
+  p.push([X,Y]);
+  for(const [a,b] of [...fx.list].reverse()) p.push([b,Y],[b,Y-T],[a,Y-T],[a,Y]);
+  p.push([0,Y]);
+  for(const [a,b] of [...fy.list].reverse()) p.push([0,b],[T,b],[T,a],[0,a]);
+  return clean(p);
+}
+// Plate cut to an exact size, with the grid of whole cells centred on it.
+// Each axis is {n cells, a: border before them, b: border after them}.
+function grid(size,P){const n=Math.floor((size+.01)/P),m=Math.max(0,(size-n*P)/2);return {n,m,a:m,b:m};}
+// Break an axis on grid lines so every piece fits within max
+function pieces(g,P,max){
+  const out=[];
+  for(let i=0;i<g.n;){
+    const a=i?0:g.a;let k=1;
+    while(i+k<g.n && a+(k+1)*P+(i+k+1===g.n?g.b:0)<=max) k++;
+    i+=k;out.push({n:k,a,b:i===g.n?g.b:0});
+  }
+  return out;
+}
+function splitPlate(c){
+  const gx=grid(c.pw,c.P),gy=grid(c.pd,c.P),W=c.bed-c.k,H=c.bedh-c.k;
+  // try the pieces both ways round on the bed and keep whichever needs fewer
+  const [x,y]=[[W,H],[H,W]].map(([w,h])=>[pieces(gx,c.P,w),pieces(gy,c.P,h)])
+    .sort((p,q)=>p[0].length*p[1].length-q[0].length*q[1].length)[0];
+  const list=[];for(const j of y) for(const i of x) list.push(plate(i,j,c));
+  return {list,across:x.length,down:y.length};
+}
+function plate(gx,gy,c){
+  const X=gx.a+gx.n*c.P+gx.b,Y=gy.a+gy.n*c.P+gy.b,r=c.H/2,holes=[];
+  const web=2; // a thinner strip than this would snap off, so open the hole to the edge
+  const span=(v,len)=>{let s=v-r,e=v+r; if(s<web) s=0; if(e>len-web) e=len; return [Math.max(0,s),Math.min(len,e)];};
+  const edge={f:[],r:[],k:[],l:[]},corner={};
+  // the pattern repeats over the whole plate, margins included, at one hole size
+  for(const [ox,oy] of [[0,.5],[.5,0]]){
+    for(let j=-1;gy.a+(j+oy)*c.P-r<Y;j++) for(let i=-1;gx.a+(i+ox)*c.P-r<X;i++){
+      const [x0,x1]=span(gx.a+(i+ox)*c.P,X),[y0,y1]=span(gy.a+(j+oy)*c.P,Y);
+      if(x1-x0<1||y1-y0<1) continue;
+      const h={x0,x1,y0,y1},L=x0===0,R=x1===X,F=y0===0,K=y1===Y;
+      if((L||R)&&(F||K)) corner[(F?'f':'k')+(L?'l':'r')]=h;
+      else if(F) edge.f.push(h); else if(R) edge.r.push(h);
+      else if(K) edge.k.push(h); else if(L) edge.l.push(h);
+      else holes.push([[x0,y0],[x1,y0],[x1,y1],[x0,y1]]);
+    }
+  }
+  const o=[],{fl,fr,kr,kl}=corner;
+  if(fl) o.push([0,fl.y1],[fl.x1,fl.y1],[fl.x1,0]); else o.push([0,0]);
+  for(const h of edge.f.sort((p,q)=>p.x0-q.x0)) o.push([h.x0,0],[h.x0,h.y1],[h.x1,h.y1],[h.x1,0]);
+  if(fr) o.push([fr.x0,0],[fr.x0,fr.y1],[X,fr.y1]); else o.push([X,0]);
+  for(const h of edge.r.sort((p,q)=>p.y0-q.y0)) o.push([X,h.y0],[h.x0,h.y0],[h.x0,h.y1],[X,h.y1]);
+  if(kr) o.push([X,kr.y0],[kr.x0,kr.y0],[kr.x0,Y]); else o.push([X,Y]);
+  for(const h of edge.k.sort((p,q)=>q.x0-p.x0)) o.push([h.x1,Y],[h.x1,h.y0],[h.x0,h.y0],[h.x0,Y]);
+  if(kl) o.push([kl.x1,Y],[kl.x1,kl.y0],[0,kl.y0]); else o.push([0,Y]);
+  for(const h of edge.l.sort((p,q)=>q.y0-p.y0)) o.push([0,h.y1],[h.x1,h.y1],[h.x1,h.y0],[0,h.y0]);
+  // holes are cut first, so they come before the outline
+  return [...holes.map(h=>offset(h,-c.k/2)), offset(clean(o),c.k/2)];
+}
+// ---- inside panels: tabs lock into slots in the walls ----
+const tabCentres=(n,c)=>{const m=Math.max(1,Math.floor(n)),step=Number.isInteger(n)?c.P:(n*c.P-c.G)/m;
+  return Array.from({length:m},(_,i)=>(i+.5)*step-(Number.isInteger(n)?c.G/2:0));};
+const tabWidth=c=>Math.min(12,c.P*.3);
+const rect=(x0,y0,x1,y1)=>[[x0,y0],[x1,y0],[x1,y1],[x0,y1]];
+function slots(n,c,k){
+  const w=tabWidth(c)/2;
+  return c.panels.flatMap(q=>tabCentres(n,c).map(u=>offset(rect(u-w,c.T+q.z,u+w,c.T+q.z+c.T),-k/2)));
+}
+function panelOutline(c){
+  const T=c.T,X=c.nx*c.P-c.G,Y=c.ny*c.P-c.G,w=tabWidth(c)/2,tx=tabCentres(c.nx,c),ty=tabCentres(c.ny,c),p=[[T,T]];
+  for(const u of tx) p.push([u-w,T],[u-w,0],[u+w,0],[u+w,T]);
+  p.push([X-T,T]);
+  for(const u of ty) p.push([X-T,u-w],[X,u-w],[X,u+w],[X-T,u+w]);
+  p.push([X-T,Y-T]);
+  for(const u of [...tx].reverse()) p.push([u+w,Y-T],[u+w,Y],[u-w,Y],[u-w,Y-T]);
+  p.push([T,Y-T]);
+  for(const u of [...ty].reverse()) p.push([T,u+w],[0,u+w],[0,u-w],[T,u-w]);
+  return clean(p);
+}
+// The area you can reach from above: the inside of the walls, cut short by a label strip.
+function usable(c){
+  const X=c.nx*c.P-c.G,Y=c.ny*c.P-c.G,a={x0:c.T,x1:X-c.T,y0:c.T,y1:Y-c.T};
+  if(c.edge==='back') a.y1=Math.min(a.y1,Y-c.lw);
+  if(c.edge==='front') a.y0=Math.max(a.y0,c.lw);
+  if(c.edge==='left') a.x0=Math.max(a.x0,c.lw);
+  if(c.edge==='right') a.x1=Math.min(a.x1,X-c.lw);
+  return a;
+}
+// Holes in rows and columns, with the same gap between holes and out to the edges
+function circles(q,c){
+  if(!q.cols||!q.rows) return {list:[]};
+  const a=usable(c),gx=(a.x1-a.x0-q.cols*q.d)/(q.cols+1),gy=(a.y1-a.y0-q.rows*q.d)/(q.rows+1),list=[];
+  if(gx>=1&&gy>=1) for(let j=0;j<q.rows;j++) for(let i=0;i<q.cols;i++)
+    list.push([a.x0+gx+q.d/2+i*(q.d+gx), a.y1-gy-q.d/2-j*(q.d+gy)]);
+  return {list,gx,gy};
+}
+function spacingText(q,c){
+  const s=circles(q,c);
+  if(!s.list.length) return q.cols&&q.rows?"These holes don't fit.":'No holes.';
+  const f=v=>v.toFixed(2);
+  return `Gap, side to side: ${f(s.gx)} mm (centres ${f(s.gx+q.d)}). Front to back: ${f(s.gy)} mm (centres ${f(s.gy+q.d)}).`;
+}
+function cutouts(q,c,k){
+  const a=usable(c),mx=(a.x0+a.x1)/2,my=(a.y0+a.y1)/2,out=[];
+  const r=(q.d-k)/2;
+  for(const [x,y] of circles(q,c).list)
+    out.push(Array.from({length:90},(_,i)=>{const a=i/90*2*Math.PI;return [x+r*Math.cos(a),y+r*Math.sin(a)];}));
+  if(q.art){
+    const sc=q.sw/q.art.w;
+    for(const l of q.art.lines){
+      const pts=l.pts.map(([a,b])=>[mx+q.ox+(a-q.art.w/2)*sc,my+q.oy+(q.art.h/2-b)*sc]);
+      pts.open=!l.closed;out.push(pts);
+    }
+  }
+  return out;
+}
+function panelWarnings(c,prefix=''){
+  const w=[];
+  if(c.edge){
+    const bad=[...new Set([...c.ltext.toUpperCase()].filter(ch=>ch!==' '&&!FONT[ch]))];
+    if(bad.length) w.push(`${prefix}The label can't draw: ${bad.join(' ')}`);
+  }
+  c.panels.forEach((q,i)=>{
+    const a=usable(c);
+    if(q.art&&cutouts({...q,rows:0},c,0).some(l=>l.some(([x,y])=>x<a.x0+1||x>a.x1-1||y<a.y0+1||y>a.y1-1))) w.push(`${prefix}Panel ${i+1}: the SVG runs past the edge or under the label.`);
+  });
+  return w;
+}
+
+// ---- SVG import: every shape becomes a list of points ----
+// drop points that sit on a straight run, so the laser gets fewer tiny moves
+function simplify(p,tol){
+  const keep=new Set([0,p.length-1]),todo=[[0,p.length-1]];
+  while(todo.length){
+    const [a,b]=todo.pop(),[x,y]=p[a],dx=p[b][0]-x,dy=p[b][1]-y,len=dx*dx+dy*dy;let far=0,at=0;
+    for(let i=a+1;i<b;i++){
+      const t=len?Math.max(0,Math.min(1,((p[i][0]-x)*dx+(p[i][1]-y)*dy)/len)):0;
+      const d=Math.hypot(p[i][0]-x-t*dx,p[i][1]-y-t*dy);if(d>far){far=d;at=i;}
+    }
+    if(far>tol){keep.add(at);todo.push([a,at],[at,b]);}
+  }
+  return p.filter((_,i)=>keep.has(i));
+}
+function importSVG(text){
+  const doc=new DOMParser().parseFromString(text,'image/svg+xml');
+  if(doc.querySelector('parsererror')) throw new Error('That file is not a readable SVG.');
+  const NS='http://www.w3.org/2000/svg',host=document.createElementNS(NS,'svg');
+  host.style.cssText='position:absolute;width:0;height:0;visibility:hidden';document.body.appendChild(host);
+  const geo={path:['d'],rect:['x','y','width','height','rx','ry'],circle:['cx','cy','r'],ellipse:['cx','cy','rx','ry'],polygon:['points'],polyline:['points'],line:['x1','y1','x2','y2']};
+  const found=[];
+  for(const el of doc.querySelectorAll(Object.keys(geo).join(','))){
+    if(el.closest('defs,clipPath,mask,pattern,marker,symbol')) continue;
+    const copy=document.createElementNS(NS,el.localName);
+    for(const a of geo[el.localName]) if(el.hasAttribute(a)) copy.setAttribute(a,el.getAttribute(a));
+    const tf=[];for(let n=el;n&&n.getAttribute;n=n.parentNode) if(n.getAttribute('transform')) tf.unshift(n.getAttribute('transform'));
+    if(tf.length) copy.setAttribute('transform',tf.join(' '));
+    host.appendChild(copy);
+    const m=copy.transform.baseVal.consolidate()?.matrix||host.createSVGMatrix();
+    found.push({copy,m,len:copy.getTotalLength(),scale:Math.sqrt(Math.abs(m.a*m.d-m.b*m.c))||1});
+  }
+  const total=found.reduce((t,f)=>t+f.len*f.scale,0);
+  if(!total){host.remove();throw new Error('No shapes found. Convert text and clones to paths first.');}
+  const step=Math.max(total/20000,1e-6),lines=[];
+  for(const f of found){
+    const n=Math.max(8,Math.ceil(f.len*f.scale/step)),ds=f.len/n;let cur=[],prev=null;
+    const end=()=>{
+      if(cur.length>1){const a=cur[0],b=cur[cur.length-1],closed=Math.hypot(a[0]-b[0],a[1]-b[1])<step*f.scale*.2+ds*f.scale*1.1;cur.length>2&&lines.push({pts:cur,closed});}
+      cur=[];
+    };
+    for(let i=0;i<=n;i++){
+      const q=f.copy.getPointAtLength(i*ds);
+      if(prev&&Math.hypot(q.x-prev.x,q.y-prev.y)>ds*1.5+1e-6) end();   // jumped to a new sub-path
+      cur.push([f.m.a*q.x+f.m.c*q.y+f.m.e,f.m.b*q.x+f.m.d*q.y+f.m.f]);prev=q;
+    }
+    end();
+  }
+  host.remove();
+  const all=lines.flatMap(l=>l.pts),xs=all.map(a=>a[0]),ys=all.map(a=>a[1]);
+  const x0=Math.min(...xs),y0=Math.min(...ys),w=Math.max(...xs)-x0,h=Math.max(...ys)-y0;
+  
+  // real size: use the file's declared width, else 96 px per inch
+  const root=doc.documentElement,vb=(root.getAttribute('viewBox')||'').split(/[\s,]+/).map(Number);
+  const m=/^([\d.]+)\s*(mm|cm|in|pt|px)?$/.exec(root.getAttribute('width')||'');
+  const unit={mm:1,cm:10,in:25.4,pt:25.4/72,px:25.4/96};
+  const perUnit=m&&vb[2]?m[1]*unit[m[2]||'px']/vb[2]:25.4/96;
+  for(const l of lines) l.pts=simplify(l.pts,.03/perUnit).map(([a,b])=>[+(a-x0).toFixed(3),+(b-y0).toFixed(3)]);
+  return {w:w||1,h:h||1,lines,mm:(w||1)*perUnit};
+}
+
+// ---- multi-box state and UI ----
+const BOX_NUM_IDS=['nx','ny','h','gx','gy','lh','lw'];
+let boxes=[{nx:1,ny:1,h:30,gx:0,gy:0,edge:'',ltext:'',lh:6,lw:13,panels:[]}];
+let activeBox=0;
+const curBox=()=>boxes[activeBox];
+const nextGridX=()=>Math.ceil(boxes.reduce((m,b)=>Math.max(m,(Number.isFinite(b.gx)?b.gx:0)+(Number.isFinite(b.nx)?b.nx:1)),0));
+
+function boxUI(){
+  const list=$('boxlist');
+  list.innerHTML='';
+  boxes.forEach((b,i)=>{
+    const btn=document.createElement('button');
+    const lbl=b.ltext?` (${b.ltext.slice(0,8)})`:'';
+    btn.textContent=`#${i+1}: ${b.nx}×${b.ny}${lbl}`;
+    btn.setAttribute('aria-pressed',i===activeBox);
+    btn.onclick=()=>{activeBox=i;syncSidebar();render();};
+    list.appendChild(btn);
+  });
+  $('rmBox').disabled=boxes.length<=1;
+}
+
+function syncSidebar(){
+  const b=curBox();
+  for(const k of BOX_NUM_IDS) $(k).value=Number.isFinite(b[k])?b[k]:'';
+  $('edge').value=b.edge||'';
+  $('ltext').value=b.ltext||'';
+  boxUI();
+  panelUI();
+}
+
+function readBoxInputs(){
+  const b=curBox();
+  for(const k of BOX_NUM_IDS) b[k]=$(k).value===''?NaN:+$(k).value;
+  b.edge=$('edge').value;
+  b.ltext=$('ltext').value;
+}
+
+$('addBox').onclick=()=>{
+  const last=curBox();
+  boxes.push({
+    nx:Number.isFinite(last.nx)?last.nx:1,
+    ny:Number.isFinite(last.ny)?last.ny:1,
+    h:Number.isFinite(last.h)?last.h:30,
+    gx:nextGridX(),
+    gy:0,
+    edge:last.edge||'',
+    ltext:'',
+    lh:Number.isFinite(last.lh)?last.lh:6,
+    lw:Number.isFinite(last.lw)?last.lw:13,
+    panels:[]
+  });
+  activeBox=boxes.length-1;
+  syncSidebar();
+  save();
+  render();
+};
+
+$('dupBox').onclick=()=>{
+  const src=curBox();
+  boxes.push({
+    nx:src.nx,
+    ny:src.ny,
+    h:src.h,
+    gx:nextGridX(),
+    gy:0,
+    edge:src.edge||'',
+    ltext:src.ltext||'',
+    lh:src.lh,
+    lw:src.lw,
+    panels:src.panels.map(q=>JSON.parse(JSON.stringify(q)))
+  });
+  activeBox=boxes.length-1;
+  syncSidebar();
+  save();
+  render();
+};
+
+$('rmBox').onclick=()=>{
+  if(boxes.length<=1) return;
+  boxes.splice(activeBox,1);
+  activeBox=Math.min(activeBox,boxes.length-1);
+  syncSidebar();
+  save();
+  render();
+};
+
+// ---- inside panel controls ----
+function panelUI(){
+  const panels=curBox().panels;
+  $('panels').innerHTML='';
+  panels.forEach((q,i)=>{
+    const d=document.createElement('div');d.className='card';
+    const num=(k,t,step)=>`<label>${t}<input type="number" step="${step}" data-k="${k}" value="${q[k]}"></label>`;
+    d.innerHTML=`<div class="head"><b>Panel ${i+1}</b><button data-rm>Remove</button></div>
+      ${num('z','Height above floor',0.5)}${num('cols','Columns',1)}${num('rows','Rows',1)}${num('d','Hole diameter',0.1)}
+      <div class="in spacing" style="text-align:left"></div>
+      <label style="display:block">SVG cutout<input type="file" accept=".svg,image/svg+xml"></label>
+      <div data-art></div>`;
+    const art=d.querySelector('[data-art]');
+    if(q.art){
+      art.innerHTML=`<div class="in" style="text-align:left"></div>${num('sw','SVG width',0.5)}${num('ox','Shift right',0.5)}${num('oy','Shift back',0.5)}<button data-clear>Clear SVG</button>`;
+      art.firstChild.textContent=q.name;
+      art.querySelector('[data-clear]').onclick=()=>{q.art=null;changed();};
+    }
+    d.querySelector('[data-rm]').onclick=()=>{panels.splice(i,1);changed();};
+    d.querySelectorAll('input[data-k]').forEach(x=>x.oninput=()=>{q[x.dataset.k]=x.value===''?NaN:+x.value;save();render();});
+    d.querySelector('input[type=file]').onchange=async e=>{
+      const f=e.target.files[0];if(!f) return;
+      try{
+        const a=importSVG(await f.text()),c=read();
+        const u=usable(c),fit=Math.min(u.x1-u.x0-4,(u.y1-u.y0-4)*a.w/a.h);
+        q.art=a;q.name=f.name;q.sw=+Math.min(a.mm,fit).toFixed(1);q.ox=q.oy=0;changed();
+      }catch(err){$('msg').textContent=err.message;}
+    };
+    $('panels').appendChild(d);
+  });
+}
+function changed(){panelUI();save();render();}
+$('addPanel').onclick=()=>{
+  const c=read(),panels=curBox().panels,last=panels[panels.length-1];
+  const z=last?Math.floor(Math.min(...panels.map(q=>q.z))/2):Math.round((c.h-c.T)*.6);
+  // a new panel copies the last one, so pen holes line up
+  panels.push(last?{...last,z}:{z,cols:3,rows:2,d:8,sw:0,ox:0,oy:0,art:null,name:''});
+  changed();
+};
+
+function boxParts(c){
+  const grow=p=>offset(p,c.k/2);
+  const walls=['front','back','left','right'].map(side=>[...slots(side==='front'||side==='back'?c.nx:c.ny,c,c.k),grow(wallFor(side,c))]);
+  const strip=c.edge?[[...labelText(c),grow(labelOutline(c))]]:[];
+  const inner=c.panels.map(q=>[...cutouts(q,c,c.k),grow(panelOutline(c))]);
+  return [[grow(floorPanel(c))],...walls,...strip,...inner];
+}
+// Shelf layout onto bed-sized sheets. Each part is a list of paths that move together.
+function layout(parts,W,H){
+  const gap=3,tol=1e-6;let x=0,y=0,row=0;const sheets=[],fresh=()=>sheets.push({paths:[],w:0,h:0,over:false});fresh();
+  for(let part of parts){
+    const box=()=>{const pts=part.flat(),xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]);
+      return {x0:Math.min(...xs),y1:Math.max(...ys),w:Math.max(...xs)-Math.min(...xs),h:Math.max(...ys)-Math.min(...ys)};};
+    let q=box();const fits=(w,h)=>w<=W+tol&&h<=H+tol;
+    if(!fits(q.w,q.h)&&fits(q.h,q.w)){part=part.map(path=>Object.assign(path.map(([a,b])=>[b,-a]),{open:path.open,score:path.score}));q=box();}
+    if(x>0&&x+q.w>W+tol){x=0;y+=row+gap;row=0;}
+    if(y>0&&y+q.h>H+tol){fresh();x=y=row=0;}
+    const s=sheets[sheets.length-1];
+    if(!fits(q.w,q.h)) s.over=true;
+    s.paths.push(...part.map(path=>Object.assign(path.map(([a,b])=>[a-q.x0+x,q.y1-b+y]),{open:path.open,score:path.score})));
+    x+=q.w+gap;row=Math.max(row,q.h);s.w=Math.max(s.w,x-gap);s.h=Math.max(s.h,y+row);
+  }
+  return sheets;
+}
+function svg(s,forFile){
+  const n=v=>+v.toFixed(3);
+  const d=s.paths.map(p=>`<path ${p.score?'class="score" stroke="#0000ff" ':''}d="M${p.map(q=>n(q[0])+' '+n(q[1])).join('L')}${p.open?'':'Z'}"/>`).join('\n');
+  const attr=forFile?`width="${n(s.w)}mm" height="${n(s.h)}mm" fill="none" stroke="#ff0000" stroke-width="0.1"`:'';
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n(s.w)} ${n(s.h)}" ${attr}>\n${d}\n</svg>`;
+}
+function read(){
+  const c={};
+  for(const i of document.querySelectorAll('input[type=number][id]')) c[i.id]=i.value===''?NaN:+i.value;
+  const u=$('unit').value==='in'?25.4:1;
+  c.pw=c.px*u;c.pd=c.py*u;
+  c.boxes=boxes;
+  const b=curBox();
+  Object.assign(c,b);
+  return c;
+}
+function problems(c){
+  const e=[];
+  const globals=['pw','pd','bed','bedh','P','H','W','E','G','F','C','T','k'];
+  if(globals.some(k=>!isFinite(c[k]))) return ['Fill in every field.'];
+  if(c.pw<c.P-.01||c.pd<c.P-.01||c.pw>2000||c.pd>2000) e.push(`The plate must be between ${c.P} and 2000 mm each way.`);
+  if(c.bed<50||c.bedh<50) e.push('Bed size must be at least 50 mm each way.');
+  if(c.T<=0||c.F<=0||c.C<=0||c.k<0||c.k>1||c.E<0||c.G<0) e.push('Thickness and finger targets must be above zero. Kerf is 0 to 1.');
+  if(c.W<=0||c.W>=c.H) e.push('The pin must be narrower than the hole.');
+  if(2*c.T+c.G>c.H) e.push('Two walls plus the gap are wider than the hole, so neighbours cannot share it.');
+  if(c.H>=c.P/2) e.push('The hole is too big for this pitch.');
+  if(c.P/2-c.G/2-c.W/2<c.T+1) e.push('Not enough room between the pin and the box corner.');
+
+  c.boxes.forEach((b,bi)=>{
+    const bp=c.boxes.length>1?`Box #${bi+1}: `:'';
+    const bc={...c,...b};
+    if(['nx','ny','h','gx','gy','lh','lw'].some(k=>!isFinite(b[k]))){e.push(`${bp}Fill in every field.`);return;}
+    if(['nx','ny'].some(k=>!Number.isInteger(b[k]*2)||b[k]<.5||b[k]>30)) e.push(`${bp}Width and depth must be from 0.5 to 30 cells, in halves.`);
+    if(!Number.isInteger(b.gx*2)||!Number.isInteger(b.gy*2)) e.push(`${bp}Grid X and Y must be in whole or half cells (0.5 increments).`);
+    // Ensure a 0.5-cell fractional offset is either applied to both axes or neither
+    const halfX=Math.abs((b.gx*2)%2)===1;
+    const halfY=Math.abs((b.gy*2)%2)===1;
+    if(halfX!==halfY) e.push(`${bp}Half-cell offset (0.5) must be used on both Grid X and Grid Y together.`);
+    if(b.h<c.T+6) e.push(`${bp}Height needs to be at least ${(c.T+6).toFixed(1)} mm.`);
+    if(b.edge){
+      if(b.lw<c.T+8||b.lw>Math.min(b.nx,b.ny)*c.P/2+10) e.push(`${bp}Label strip width must be from ${(c.T+8).toFixed(1)} to ${(Math.min(b.nx,b.ny)*c.P/2+10).toFixed(0)} mm.`);
+      if(b.lh<2) e.push(`${bp}Text height must be at least 2 mm.`);
+      if(b.h<2*c.T+8) e.push(`${bp}A labelled box needs a height of at least ${(2*c.T+8).toFixed(1)} mm.`);
+    }
+    const zs=b.panels.map(q=>q.z);
+    b.panels.forEach((q,i)=>{
+      if([q.z,q.d,q.cols,q.rows,q.sw,q.ox,q.oy].some(v=>!isFinite(v))) e.push(`${bp}Panel ${i+1}: fill in every field.`);
+      else if(q.z<2||c.T+q.z+c.T>b.h-2-(b.edge?c.T:0)) e.push(`${bp}Panel ${i+1}: height must be from 2 to ${(b.h-(b.edge?3:2)*c.T-2).toFixed(1)} mm for this box.`);
+      else if(zs.some((z,j)=>j<i&&Math.abs(z-q.z)<c.T+2)) e.push(`${bp}Panel ${i+1} is too close to another panel.`);
+      else if([q.cols,q.rows].some(v=>v<0||v>50||!Number.isInteger(v))||q.d<=c.k) e.push(`${bp}Panel ${i+1}: check the hole settings.`);
+      else if(q.cols&&q.rows&&!circles(q,bc).list.length) e.push(`${bp}Panel ${i+1}: the holes don't fit with at least 1 mm between them. Use fewer or smaller ones.`);
+    });
+  });
+  return e;
+}
+let tab='box',current='',sheet=0,count=1;
+const mm=v=>+v.toFixed(2);
+const both=v=>`${mm(v)} mm (${(v/25.4).toFixed(2)} in)`;
+const inside=c=>({w:c.nx*c.P-c.G-2*c.T,d:c.ny*c.P-c.G-2*c.T,h:c.h-c.T});
+function plateText(c){
+  const x=grid(c.pw,c.P),y=grid(c.pd,c.P);
+  return `Plate ${mm(c.pw)} × ${mm(c.pd)} mm holds ${x.n} × ${y.n} cells. Border: ${mm(x.m)} mm left and right, ${mm(y.m)} mm front and back.`;
+}
+function render(){
+  const c=read(),err=problems(c);
+  $('dl').disabled=err.length>0||tab==='3d';
+  $('view').hidden=tab==='3d';$('view3d').hidden=tab!=='3d'||err.length>0;
+  if(tab==='3d'||err.length) $('pager').hidden=true;
+  const b=curBox(),bc={...c,...b};
+  document.querySelectorAll('.spacing').forEach((el,n)=>{const q=b.panels[n];el.textContent=q&&[q.d,q.cols,q.rows].every(Number.isFinite)?spacingText(q,bc):'';});
+  const boxValid=['nx','ny','h'].every(k=>isFinite(b[k])&&b[k]>=.5)&&isFinite(c.P)&&isFinite(c.G)&&isFinite(c.T);
+  const i=boxValid?inside(bc):null;
+  for(const [id,k] of [['iw','w'],['id','d'],['ih','h']]) $(id).textContent=i?`inside ${mm(i[k])} mm (${(i[k]/25.4).toFixed(2)} in)`:'';
+  if(err.length){$('msg').textContent=err.join(' ');$('view').innerHTML='';$('info').textContent='';return;}
+  let parts,info;
+  if(tab==='3d'){
+    const pxN=grid(c.pw,c.P).n,pyN=grid(c.pd,c.P).n;
+    const allWarn=[];
+    let outOfBounds=false;
+    c.boxes.forEach((bx,bi)=>{
+      const pfx=c.boxes.length>1?`Box #${bi+1}: `:'';
+      allWarn.push(...panelWarnings({...c,...bx},pfx));
+      if(bx.gx<0||bx.gy<0||bx.gx+bx.nx>pxN||bx.gy+bx.ny>pyN) outOfBounds=true;
+    });
+    if(outOfBounds) allWarn.push('One or more boxes extend past the baseplate.');
+    $('msg').textContent=allWarn.join(' ');
+    $('info').textContent=`Active Box #${activeBox+1} inside: ${both(i.w)} wide, ${both(i.d)} deep, ${both(i.h)} tall.`;
+    show3d(c);return;
+  }
+  if(tab==='plate'){
+    const sp=splitPlate(c);parts=sp.list;
+    info=plateText(c)+(parts.length>1?` Split into ${parts.length} pieces, ${sp.across} across and ${sp.down} deep.`:'');
+  }else if(tab==='test'){
+    const cc={...c,nx:1,ny:1,h:Math.max(20,c.T+6),panels:[],edge:''};
+    parts=[...boxParts(cc),plate(grid(c.P,c.P),grid(c.P,c.P),c)];
+    info='A 1×1 box and 1×1 plate. Cut this first to check kerf and fit.';
+  }else{
+    parts=[];
+    for(const bx of c.boxes){
+      const bcfg={...c,...bx};
+      parts.push(...boxParts(bcfg));
+    }
+    if(c.boxes.length===1){
+      info=`Box ${+(b.nx*c.P-c.G).toFixed(2)} × ${+(b.ny*c.P-c.G).toFixed(2)} × ${b.h} mm, inside depth ${+(b.h-c.T).toFixed(2)} mm.`;
+    }else{
+      info=`${c.boxes.length} boxes. Active Box #${activeBox+1}: ${+(b.nx*c.P-c.G).toFixed(2)} × ${+(b.ny*c.P-c.G).toFixed(2)} × ${b.h} mm.`;
+    }
+  }
+  const sheets=layout(parts,c.bed,c.bedh);
+  sheet=Math.min(sheet,sheets.length-1);
+  const s=sheets[sheet],warn=tab==='box'?c.boxes.flatMap((bx,bi)=>panelWarnings({...c,...bx},c.boxes.length>1?`Box #${bi+1}: `:'')):[];
+  if(sheets.some(q=>q.over)) warn.push(`A part is bigger than your ${c.bed} × ${c.bedh} mm bed.`);
+  if(c.E>c.T+.01) warn.push('Pins will poke out under a plate of this thickness.');
+  $('msg').textContent=warn.join(' ');
+  $('info').textContent=info+` This sheet uses ${s.w.toFixed(0)} × ${s.h.toFixed(0)} mm.`;
+  $('pager').hidden=sheets.length<2;
+  $('page').textContent=`Sheet ${sheet+1} of ${sheets.length}`;
+  $('prev').disabled=sheet===0;$('next').disabled=sheet===sheets.length-1;
+  $('view').innerHTML=svg(s,false);
+  current=svg(s,true);count=sheets.length;
+}
+$('prev').onclick=()=>{sheet--;render();};
+$('next').onclick=()=>{sheet++;render();};
+
+// ---- 3D view with multi-box selection and grid dragging ----
+let R,scene,cam,boxGroups=[],view={az:-1,el:.75,zoom:1},size=100,mid=[0,0,0],dims;
+const raycaster=window.THREE?new THREE.Raycaster():null;
+const pointer=window.THREE?new THREE.Vector2():null;
+const dragPlane=window.THREE?new THREE.Plane(new THREE.Vector3(0,0,1),0):null;
+
+function buildBoxGroup(b,c,idx){
+  const bc={...c,...b},grp=new THREE.Group();
+  grp.position.set(b.gx*c.P,b.gy*c.P,0);
+  grp.userData={idx,parts:[]};
+  const isSelected=idx===activeBox;
+  const emissive=isSelected?0x18382e:0x000000;
+
+  const T=c.T,fx=features(b.nx,bc),fy=features(b.ny,bc),X=fx.L,Y=fy.L;
+  const path=(P,pts)=>{pts.forEach((q,i)=>i?P.lineTo(q[0],q[1]):P.moveTo(q[0],q[1]));return P;};
+  const add=(outline,color,place,dir,holes=[])=>{
+    const shape=path(new THREE.Shape(),outline);
+    shape.holes=holes.map(h=>path(new THREE.Path(),h));
+    const g=new THREE.ExtrudeGeometry(shape,{depth:T,bevelEnabled:false});
+    place(g);
+    const m=new THREE.Mesh(g,new THREE.MeshLambertMaterial({color,emissive}));
+    const pts=[];
+    for(const loop of [outline,...holes]) loop.forEach((q,i)=>{const n=loop[(i+1)%loop.length];
+      pts.push(q[0],q[1],0,n[0],n[1],0,q[0],q[1],T,n[0],n[1],T,q[0],q[1],0,q[0],q[1],T);});
+    const eg=new THREE.BufferGeometry();eg.setAttribute('position',new THREE.Float32BufferAttribute(pts,3));place(eg);
+    m.add(new THREE.LineSegments(eg,new THREE.LineBasicMaterial({color:isSelected?0x1f6f5c:0x3a2a18})));
+    m.userData.dir=dir;
+    grp.add(m);
+    grp.userData.parts.push(m);
+  };
+  const front=y=>g=>{g.rotateX(Math.PI/2);g.translate(0,y,0);};
+  const side=x=>g=>{g.applyMatrix4(new THREE.Matrix4().makeBasis(new THREE.Vector3(0,1,0),new THREE.Vector3(0,0,1),new THREE.Vector3(1,0,0)));g.translate(x,0,0);};
+  add(floorPanel(bc),0xc9a374,()=>{},[0,0,.5]);
+  const sx=slots(b.nx,bc,0),sy=slots(b.ny,bc,0);
+  add(wallFor('front',bc),0xb98d5c,front(T),[0,-1,1],sx);
+  add(wallFor('back',bc),0xb98d5c,front(Y),[0,1,1],sx);
+  add(wallFor('left',bc),0xd4b084,side(0),[-1,0,1],sy);
+  add(wallFor('right',bc),0xd4b084,side(X-T),[1,0,1],sy);
+  if(b.edge){
+    const to=labelPlace(bc),turn=pts=>pts.map(to);
+    add(turn(labelOutline(bc)),0xe6cfa6,g=>g.translate(0,0,b.h-T),[0,0,3]);
+    const seg=[];
+    for(const st of labelText(bc)){const q=turn(st);for(let i=1;i<q.length;i++) seg.push(...q[i-1],T+.1,...q[i],T+.1);}
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(seg,3));g.translate(0,0,b.h-T);
+    grp.userData.parts[grp.userData.parts.length-1].add(new THREE.LineSegments(g,new THREE.LineBasicMaterial({color:0x1d0f04})));
+  }
+  b.panels.forEach(q=>add(panelOutline(bc),0xe0c193,g=>g.translate(0,0,T+q.z),[0,0,1.2+q.z/b.h*1.5],cutouts(q,bc,0).filter(l=>!l.open)));
+  return grp;
+}
+
+function show3d(c,preserveCamera=false){
+  if(!window.THREE){$('msg').textContent='The 3D view needs an internet connection to load. Cut files still work.';return;}
+  if(!R){
+    try{R=new THREE.WebGLRenderer({antialias:true,alpha:true});}catch(e){$('msg').textContent='This browser cannot draw 3D.';return;}
+    R.setPixelRatio(window.devicePixelRatio);$('stage').appendChild(R.domElement);
+    cam=new THREE.PerspectiveCamera(30,1,1,20000);cam.up.set(0,0,1);
+  }
+  if(scene) scene.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose();});
+  scene=new THREE.Scene();boxGroups=[];
+  scene.add(new THREE.HemisphereLight(0xffffff,0x555555,.85));
+  const sun=new THREE.DirectionalLight(0xffffff,.35);sun.position.set(-1,-2,3);scene.add(sun);
+
+  const T=c.T;
+  const path=(P,pts)=>{pts.forEach((q,i)=>i?P.lineTo(q[0],q[1]):P.moveTo(q[0],q[1]));return P;};
+  const pl=plate(grid(c.pw,c.P),grid(c.pd,c.P),{...c,k:0}),mx=grid(c.pw,c.P).m,my=grid(c.pd,c.P).m;
+  const pShape=path(new THREE.Shape(),pl[pl.length-1]);
+  pShape.holes=pl.slice(0,-1).map(h=>path(new THREE.Path(),h));
+  const pg=new THREE.ExtrudeGeometry(pShape,{depth:T,bevelEnabled:false});
+  pg.translate(-mx-c.G/2,-my-c.G/2,-T);
+  const pMesh=new THREE.Mesh(pg,new THREE.MeshLambertMaterial({color:0x8f8577}));
+  const pPts=[];
+  for(const loop of [pl[pl.length-1],...pl.slice(0,-1)]) loop.forEach((q,i)=>{const n=loop[(i+1)%loop.length];
+    pPts.push(q[0],q[1],0,n[0],n[1],0,q[0],q[1],T,n[0],n[1],T,q[0],q[1],0,q[0],q[1],T);});
+  const peg=new THREE.BufferGeometry();peg.setAttribute('position',new THREE.Float32BufferAttribute(pPts,3));
+  peg.translate(-mx-c.G/2,-my-c.G/2,-T);
+  pMesh.add(new THREE.LineSegments(peg,new THREE.LineBasicMaterial({color:0x3a2a18})));
+  scene.add(pMesh);
+
+  c.boxes.forEach((b,idx)=>{
+    const grp=buildBoxGroup(b,c,idx);
+    scene.add(grp);
+    boxGroups.push(grp);
+  });
+
+  const active=curBox();
+  dimensions({...c,...active},active.gx*c.P,active.gy*c.P);
+
+  if(!preserveCamera){
+    let minX=-mx-c.G/2,minY=-my-c.G/2,maxX=minX+c.pw,maxY=minY+c.pd,maxH=30;
+    for(const b of c.boxes){
+      const bx0=b.gx*c.P,by0=b.gy*c.P,bx1=bx0+b.nx*c.P-c.G,by1=by0+b.ny*c.P-c.G;
+      minX=Math.min(minX,bx0);minY=Math.min(minY,by0);
+      maxX=Math.max(maxX,bx1);maxY=Math.max(maxY,by1);
+      maxH=Math.max(maxH,b.h);
+    }
+    mid=[(minX+maxX)/2,(minY+maxY)/2,maxH/2];
+    size=Math.max(maxX-minX,maxY-minY,maxH)*1.35;
+  }
+  draw();
+}
+
+// Inside dimensions, drawn on top of the active box just above the rim
+function label(text){
+  const cv=document.createElement('canvas');cv.width=256;cv.height=72;
+  const x=cv.getContext('2d');
+  x.fillStyle='#fff';x.fillRect(0,0,256,72);x.strokeStyle='#1f6f5c';x.lineWidth=6;x.strokeRect(0,0,256,72);
+  x.fillStyle='#111';x.font='600 36px system-ui,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(text,128,38);
+  const t=new THREE.CanvasTexture(cv);t.minFilter=THREE.LinearFilter;
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:t,depthTest:false,sizeAttenuation:false}));
+  sp.scale.set(.11,.031,1);sp.renderOrder=3;return sp;
+}
+function dimensions(c,ox=0,oy=0){
+  dims=new THREE.Group();
+  dims.position.set(ox,oy,0);
+  scene.add(dims);
+  const i=inside(c),T=c.T,z=c.h+2;
+  const line=(a,b,tick,text,at)=>{
+    const pts=[...a,...b];
+    for(const q of [a,b]) pts.push(...q.map((v,k)=>v-tick[k]),...q.map((v,k)=>v+tick[k]));
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pts,3));
+    const l=new THREE.LineSegments(g,new THREE.LineBasicMaterial({color:0xe0301e,depthTest:false}));l.renderOrder=2;dims.add(l);
+    const s=label(text);s.position.set(...at);dims.add(s);
+  };
+  const x0=T,y0=T,x1=T+i.w,y1=T+i.d,yw=y0+i.d*.3,xd=x0+i.w*.7;
+  line([x0,yw,z],[x1,yw,z],[0,2,0],'W '+mm(i.w),[x0+i.w*.12,yw,z]);
+  line([xd,y0,z],[xd,y1,z],[2,0,0],'D '+mm(i.d),[xd,y0+i.d*.08,z]);
+  line([x0,y1,T],[x0,y1,c.h],[2,0,0],'H '+mm(i.h),[x0,y1,c.h+Math.max(10,i.w*.3)]);
+}
+function draw(){
+  if(!R||!scene||$('view3d').hidden) return;
+  const w=$('stage').clientWidth,h=$('stage').clientHeight;
+  R.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();
+  const spread=+$('ex').value*40;
+  for(const grp of boxGroups){
+    for(const m of grp.userData.parts) m.position.fromArray(m.userData.dir).multiplyScalar(spread);
+  }
+  if(dims) dims.visible=spread===0&&$('showdims').checked;
+  const d=size*2.2*view.zoom/Math.min(1,cam.aspect);
+  cam.position.set(mid[0]+d*Math.cos(view.el)*Math.cos(view.az),mid[1]+d*Math.cos(view.el)*Math.sin(view.az),mid[2]+d*Math.sin(view.el));
+  cam.lookAt(mid[0],mid[1],mid[2]);R.render(scene,cam);
+}
+$('ex').oninput=draw;$('showdims').onchange=draw;window.onresize=draw;
+
+let last=null,dragBox=null;
+function hitBox(e){
+  if(!raycaster||!cam||!boxGroups.length) return null;
+  const rect=$('stage').getBoundingClientRect();
+  pointer.x=((e.clientX-rect.left)/rect.width)*2-1;
+  pointer.y=-((e.clientY-rect.top)/rect.height)*2+1;
+  raycaster.setFromCamera(pointer,cam);
+  const hits=raycaster.intersectObjects(boxGroups,true);
+  if(!hits.length) return null;
+  let obj=hits[0].object;
+  while(obj&&obj.userData.idx===undefined) obj=obj.parent;
+  return obj;
+}
+
+$('stage').onpointerdown=e=>{
+  $('stage').setPointerCapture(e.pointerId);
+  const hit=hitBox(e);
+  if(hit){
+    const idx=hit.userData.idx;
+    const pt=new THREE.Vector3();
+    raycaster.ray.intersectPlane(dragPlane,pt);
+    dragBox={idx,offX:pt.x-hit.position.x,offY:pt.y-hit.position.y,moved:false};
+    $('stage').style.cursor='move';
+    if(activeBox!==idx){
+      activeBox=idx;
+      syncSidebar();
+      save();
+      const c=read();
+      show3d(c,true);
+      const i=inside({...c,...curBox()});
+      $('info').textContent=`Active Box #${activeBox+1} inside: ${both(i.w)} wide, ${both(i.d)} deep, ${both(i.h)} tall.`;
+    }
+  }else{
+    last=[e.clientX,e.clientY];
+    $('stage').style.cursor='grabbing';
+  }
+};
+$('stage').onpointerup=$('stage').onpointercancel=()=>{
+  if(dragBox&&dragBox.moved){
+    save();
+    render();
+  }
+  dragBox=null;
+  last=null;
+  $('stage').style.cursor='grab';
+};
+$('stage').onpointermove=e=>{
+  if(dragBox){
+    const rect=$('stage').getBoundingClientRect(),c=read();
+    pointer.x=((e.clientX-rect.left)/rect.width)*2-1;
+    pointer.y=-((e.clientY-rect.top)/rect.height)*2+1;
+    raycaster.setFromCamera(pointer,cam);
+    const pt=new THREE.Vector3();
+    if(raycaster.ray.intersectPlane(dragPlane,pt)){
+      const gx=Math.round(((pt.x-dragBox.offX)/c.P)*2)/2;
+      const gy=Math.round(((pt.y-dragBox.offY)/c.P)*2)/2;
+      // Only commit positions where gx and gy are both whole or both half-cell aligned
+      const halfX=Math.abs((gx*2)%2)===1;
+      const halfY=Math.abs((gy*2)%2)===1;
+      if(halfX!==halfY) return;
+      const b=boxes[dragBox.idx];
+      if(b.gx!==gx||b.gy!==gy){
+        b.gx=gx;b.gy=gy;
+        $('gx').value=gx;$('gy').value=gy;
+        dragBox.moved=true;
+        const grp=boxGroups[dragBox.idx];
+        if(grp) grp.position.set(gx*c.P,gy*c.P,0);
+        if(dims&&dragBox.idx===activeBox) dims.position.set(gx*c.P,gy*c.P,0);
+        const pxN=grid(c.pw,c.P).n,pyN=grid(c.pd,c.P).n;
+        const allWarn=[];
+        let outOfBounds=false;
+        c.boxes.forEach((bx,bi)=>{
+          const pfx=c.boxes.length>1?`Box #${bi+1}: `:'';
+          allWarn.push(...panelWarnings({...c,...bx},pfx));
+          if(bx.gx<0||bx.gy<0||bx.gx+bx.nx>pxN||bx.gy+bx.ny>pyN) outOfBounds=true;
+        });
+        if(outOfBounds) allWarn.push('One or more boxes extend past the baseplate.');
+        $('msg').textContent=allWarn.join(' ');
+        draw();
+      }
+    }
+    return;
+  }
+  if(!last) return;
+  view.az-=(e.clientX-last[0])*.008;
+  view.el=Math.max(-1.4,Math.min(1.5,view.el+(e.clientY-last[1])*.008));
+  last=[e.clientX,e.clientY];draw();
+};
+$('stage').addEventListener('wheel',e=>{e.preventDefault();view.zoom=Math.max(.2,Math.min(3,view.zoom*Math.exp(e.deltaY*.001)));draw();},{passive:false});
+$('dl').onclick=()=>{
+  const c=read(),a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([current],{type:'image/svg+xml'}));
+  const boxName=c.boxes.length>1?`boxes_${c.boxes.length}`:`box_${c.nx}x${c.ny}x${c.h}`;
+  a.download=(count>1?`sheet${sheet+1}_`:'')+(tab==='box'?`${boxName}.svg`:tab==='plate'?`plate_${c.px}x${c.py}.svg`:'fit_test.svg');
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{
+  tab=b.dataset.t;sheet=0;document.querySelectorAll('[data-t]').forEach(x=>x.setAttribute('aria-pressed',x===b));render();
+});
+
+const globalFields=[...document.querySelectorAll('input[type=number][id],input[type=checkbox][id],select[id]')].filter(f=>!BOX_NUM_IDS.includes(f.id)&&f.id!=='edge');
+for(const f of globalFields){
+  if(f.id==='unit') continue;
+  f.oninput=f.onchange=()=>{save();render();};
+}
+for(const k of BOX_NUM_IDS){
+  $(k).oninput=()=>{readBoxInputs();if(k==='nx'||k==='ny') boxUI();save();render();};
+}
+$('edge').onchange=()=>{readBoxInputs();save();render();};
+$('ltext').oninput=()=>{readBoxInputs();boxUI();save();render();};
+
+$('unit').onchange=()=>{
+  const u=$('unit').value==='in'?1/25.4:25.4;
+  for(const id of ['px','py']) if($(id).value!=='') $(id).value=+($(id).value*u).toFixed(3);
+  save();render();
+};
+
+// remember settings in this browser
+try{
+  const saved=JSON.parse(localStorage.getItem('gridbox'))||{};
+  for(const f of globalFields) if(f.id in saved) f[f.type==='checkbox'?'checked':'value']=saved[f.id];
+  if(Array.isArray(saved.boxes)&&saved.boxes.length){
+    boxes=saved.boxes.map(({qty,...b})=>({
+      nx:1,ny:1,h:30,gx:0,gy:0,edge:'',ltext:'',lh:6,lw:13,...b,
+      panels:Array.isArray(b.panels)?b.panels.map(q=>'cols' in q?q:{...q,cols:q.n||0,rows:q.n?1:0}):[]
+    }));
+    activeBox=Math.min(saved.activeBox||0,boxes.length-1);
+  }else if('nx' in saved||Array.isArray(saved.panels)){
+    boxes=[{
+      nx:+(saved.nx||1),ny:+(saved.ny||1),h:+(saved.h||30),
+      gx:0,gy:0,edge:saved.edge||'',ltext:saved.ltext||'',lh:+(saved.lh||6),lw:+(saved.lw||13),
+      panels:Array.isArray(saved.panels)?saved.panels.map(q=>'cols' in q?q:{...q,cols:q.n||0,rows:q.n?1:0}):[]
+    }];
+    activeBox=0;
+  }
+}catch(e){}
+function save(){
+  try{
+    localStorage.setItem('gridbox',JSON.stringify({
+      ...Object.fromEntries(globalFields.map(f=>[f.id,f.type==='checkbox'?f.checked:f.value])),
+      boxes,
+      activeBox
+    }));
+  }catch(e){}
+}
+syncSidebar();render();
+</script></body></html>

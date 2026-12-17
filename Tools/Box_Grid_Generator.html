@@ -22,6 +22,8 @@ LAYOUT OF THIS FILE
 
 GEOMETRY RULES (mm)
 - Grid pitch P=42. Box outer = cells*P - G (G=0.5 gap between boxes). h = floor underside to rim.
+- Baseplate grid starts at the top left of the plate; leftover goes on the right and along the bottom (grid(), top=true for y).
+  The plate can be split in 2 on a grid line (split, splitAt inputs), on top of the automatic split to fit the bed.
 - Baseplate holes H=8.25 square, centred on grid lines halfway along each cell edge.
   Two neighbouring boxes share a hole: 2T+G must be <= H.
 - One locating pin per cell edge: W=7.25 wide, E=3 longer than the other fingers.
@@ -118,6 +120,8 @@ button:disabled{opacity:.4;cursor:default}
 <label>Text<input id="ltext" type="text" maxlength="60" value="" style="width:150px;text-align:left"></label>
 <label>Text height<input id="lh" type="number" min="2" step="0.5" value="6"></label>
 <label>Strip width<input id="lw" type="number" min="1" step="0.5" value="13"></label>
+<label>Ruler length (0 = none)<input id="rl" type="number" min="0" step="any" value="0"></label>
+<label>Ruler units<select id="ru"><option value="mm">mm</option><option value="in">inches</option></select></label>
 </details>
 <details>
 <summary>Inside panels</summary>
@@ -129,6 +133,9 @@ button:disabled{opacity:.4;cursor:default}
 <label>Units<select id="unit"><option value="mm">mm</option><option value="in">inches</option></select></label>
 <label>Plate width<input id="px" type="number" min="0" step="any" value="252"></label>
 <label>Plate depth<input id="py" type="number" min="0" step="any" value="168"></label>
+<label>Split into 2<select id="split"><option value="">No split</option><option value="x">Left and right</option><option value="y">Top and bottom</option></select></label>
+<label>Cells in first piece (0 = half)<input id="splitAt" type="number" min="0" step="1" value="0"></label>
+<div class="in" style="text-align:left">Counted from the left, or from the top. The cut runs along a grid line.</div>
 </details>
 <details>
 <summary>Material and laser</summary>
@@ -277,17 +284,66 @@ O:'100105163645413010',P:'00063645443303',Q:'100105163645413010,2240',R:'0006364
 U:'060110304146',V:'062046',W:'0610233046',X:'0046,0640',Y:'062346,2320',Z:'06460040',
 0:'100105163645413010,0145',1:'152620,1030',2:'05163645440040',3:'05163645443313,3342413010 01',4:'30360242',5:'460603334241301001',
 6:'4536160501103041423303',7:'064610',8:'13040516364544331302011030414233',9:'0110304145361605041343',
-'-':'1333','_':'0040','.':'2021','/':'0046',':':'2122,2425','+':'1333,2224','#':'1016,3036,0242,0444','(':'36242230',')':'16242210'};
+'-':'1333','_':'0040','.':'2021','/':'0046',':':'2122,2425','+':'1333,2224','#':'1016,3036,0242,0444','(':'36242230',')':'16242210',
+',':'2110',';':'2425,2110','!':'2226,2021','?':'0516364544332322,2021',"'":'2426','"':'1416,3436','`':'1625',
+'=':'0242,0444','*':'2125,0244,0442','%':'0046,0515160605,3040413130','@':'424536160501103041,1232341412',
+'&':'400405162635340110304142','$':'453616050413334241301001,2026','<':'450341','>':'054301',
+'[':'30101636',']':'10303616','{':'36262413222030','}':'16262433222010','|':'2026','\\':'0640','^':'032643','~':'02133243'};
+// accents fold to their base letter (É becomes E), and ß becomes SS
+const fold=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ß/g,'SS');
 function glyph(ch){
   const g=FONT[ch];if(!g) return [];
   return g.split(',').map(t=>t.replace(/\s/g,'').match(/\d\d/g).map(q=>[+q[0],+q[1]]));
 }
-function labelText(c){
-  const text=c.ltext.toUpperCase().trim();if(!text) return [];
+// Ruler: rl is typed in the box's ruler unit (ru: 'mm' or 'in'); rulerMM is its true length in mm.
+const rulerMM=c=>c.rl>0?(c.ru==='in'?c.rl*25.4:c.rl):0;
+// inches as a fraction when it is a whole 64th (0.75 -> 3/4, 1.5 -> 1-1/2), else a decimal
+function inchText(v){
+  const n=Math.round(v*64);
+  if(n>0&&Math.abs(v*64-n)<.02){
+    const w=Math.floor(n/64);let f=n%64,d=64;
+    while(f&&f%2===0){f/=2;d/=2;}
+    return f?(w?w+'-':'')+f+'/'+d:String(w);
+  }
+  return String(+v.toFixed(3));
+}
+// Label strip contents, stacked: the label text on top, the ruler under it. The ruler is a line with a
+// tick at each end (rl mm apart) and its length text sits inside a gap in the line, at half the label size.
+// The ruler is real size, so the label text scale k shrinks until everything fits the strip.
+// Ruler text is set tighter than label text: 5 units per character (glyph is 4 wide) instead of 6
+const RP=5;
+function labelMetrics(c){
+  const text=fold(c.ltext.toUpperCase()).trim(),rl=rulerMM(c);
+  const rt=rl?(c.ru==='in'?inchText(c.rl)+' IN':+c.rl.toFixed(2)+' MM'):'';
   const L=(c.edge==='left'||c.edge==='right'?c.ny:c.nx)*c.P-c.G,room=c.lw-c.T-2,wide=L-2*c.T-4;
-  const units=text.length*6-2,k=Math.min(c.lh/6,room/6,wide/units);
-  const x0=(L-units*k)/2,y0=1+(room-6*k)/2;
-  return [...text].flatMap((ch,i)=>glyph(ch).map(st=>Object.assign(st.map(([x,y])=>[x0+(i*6+x)*k,y0+y*k]),{open:true,score:true})));
+  const tU=text?text.length*6-2:0,rU=rt?rt.length*RP-(RP-4):0,g=1,ig=1.5;   // ig: gap from ruler text to line. RP: ruler text pitch
+  // the text must leave at least 1 mm of line each side of it, past the gap
+  const ksOf=k=>rl?Math.max(0,Math.min(k/2,(rl-2*(ig+1))/rU)):0;
+  const ok=k=>tU*k<=wide&&rl<=wide&&(text?6*k+g:0)+6*ksOf(k)<=room;
+  let k=Math.min(c.lh/6,room/6);
+  if(!ok(k)){
+    if(!ok(1e-6)) k=0;
+    else{let lo=1e-6,hi=k;for(let i=0;i<40;i++){const m=(lo+hi)/2;if(ok(m)) lo=m;else hi=m;}k=lo;}
+  }
+  const ks=ksOf(k),th=6*ks;
+  return {text,rl,rt,L,room,tU,rU,g,ig,k,ks,th,total:(text?6*k+g:0)+th};
+}
+function labelText(c){
+  const m=labelMetrics(c);if(!m.text&&!m.rl) return [];
+  const {text,rl,rt,L,room,tU,rU,g,ig,k,ks,th,total}=m;if(!(k>0)||(rl&&!(ks>0))) return [];
+  const out=[],stroke=pts=>out.push(Object.assign(pts,{open:true,score:true}));
+  const word=(s,x,y,sc,pitch=6)=>[...s].forEach((ch,i)=>glyph(ch).forEach(st=>stroke(st.map(([a,b])=>[x+(i*pitch+a)*sc,y+b*sc]))));
+  const yb=1+(room-total)/2;                       // bottom of whatever is lowest
+  if(text) word(text,(L-tU*k)/2,yb+(rl?th+g:0),k);
+  if(rl){
+    const rx=(L-rl)/2,cx=L/2,tw=rU*ks,mid=yb+th/2;
+    word(rt,cx-tw/2,yb,ks,RP);
+    stroke([[rx,mid],[cx-tw/2-ig,mid]]);
+    stroke([[cx+tw/2+ig,mid],[rx+rl,mid]]);
+    stroke([[rx,yb],[rx,yb+th]]);
+    stroke([[rx+rl,yb],[rx+rl,yb+th]]);
+  }
+  return out;
 }
 function floorPanel(c){
   const X=c.nx*c.P-c.G, Y=c.ny*c.P-c.G, fx={list:bottom(c.nx,true,c)}, fy={list:bottom(c.ny,true,c)}, T=c.T, p=[[0,0]];
@@ -302,21 +358,26 @@ function floorPanel(c){
 }
 // Plate cut to an exact size, with the grid of whole cells centred on it.
 // Each axis is {n cells, a: border before them, b: border after them}.
-function grid(size,P){const n=Math.floor((size+.01)/P),m=Math.max(0,(size-n*P)/2);return {n,m,a:m,b:m};}
+// The hole pattern starts at the top left of the plate, so any leftover (m) goes on the right (x axis)
+// or along the bottom (y axis, pass top=true; y is up, so the bottom border is the 'a' before the cells).
+function grid(size,P,top){const n=Math.floor((size+.01)/P),m=Math.max(0,size-n*P);return top?{n,m,a:m,b:0}:{n,m,a:0,b:m};}
 // Break an axis on grid lines so every piece fits within max
-function pieces(g,P,max){
+// cut (optional) forces a break after that many cells
+function pieces(g,P,max,cut){
   const out=[];
   for(let i=0;i<g.n;){
-    const a=i?0:g.a;let k=1;
-    while(i+k<g.n && a+(k+1)*P+(i+k+1===g.n?g.b:0)<=max) k++;
+    const a=i?0:g.a,lim=cut&&i<cut?cut:g.n;let k=1;
+    while(i+k<lim && a+(k+1)*P+(i+k+1===g.n?g.b:0)<=max) k++;
     i+=k;out.push({n:k,a,b:i===g.n?g.b:0});
   }
   return out;
 }
 function splitPlate(c){
-  const gx=grid(c.pw,c.P),gy=grid(c.pd,c.P),W=c.bed-c.k,H=c.bedh-c.k;
+  const gx=grid(c.pw,c.P),gy=grid(c.pd,c.P,true),W=c.bed-c.k,H=c.bedh-c.k;
+  // forced split into 2: cells are counted from the left (x) or from the top (y). Pieces run from the front, so flip y.
+  const cutx=c.split==='x'?(c.splitAt||Math.ceil(gx.n/2)):0,cuty=c.split==='y'?gy.n-(c.splitAt||Math.ceil(gy.n/2)):0;
   // try the pieces both ways round on the bed and keep whichever needs fewer
-  const [x,y]=[[W,H],[H,W]].map(([w,h])=>[pieces(gx,c.P,w),pieces(gy,c.P,h)])
+  const [x,y]=[[W,H],[H,W]].map(([w,h])=>[pieces(gx,c.P,w,cutx),pieces(gy,c.P,h,cuty)])
     .sort((p,q)=>p[0].length*p[1].length-q[0].length*q[1].length)[0];
   const list=[];for(const j of y) for(const i of x) list.push(plate(i,j,c));
   return {list,across:x.length,down:y.length};
@@ -410,7 +471,7 @@ function cutouts(q,c,k){
 function panelWarnings(c,prefix=''){
   const w=[];
   if(c.edge){
-    const bad=[...new Set([...c.ltext.toUpperCase()].filter(ch=>ch!==' '&&!FONT[ch]))];
+    const bad=[...new Set([...fold(c.ltext.toUpperCase())].filter(ch=>ch!==' '&&!FONT[ch]))];
     if(bad.length) w.push(`${prefix}The label can't draw: ${bad.join(' ')}`);
   }
   c.panels.forEach((q,i)=>{
@@ -481,8 +542,8 @@ function importSVG(text){
 }
 
 // ---- multi-box state and UI ----
-const BOX_NUM_IDS=['nx','ny','h','gx','gy','lh','lw'];
-let boxes=[{nx:1,ny:1,h:30,gx:0,gy:0,edge:'',ltext:'',lh:6,lw:13,panels:[]}];
+const BOX_NUM_IDS=['nx','ny','h','gx','gy','lh','lw','rl'];
+let boxes=[{nx:1,ny:1,h:30,gx:0,gy:0,edge:'',ltext:'',lh:6,lw:13,rl:0,ru:'mm',panels:[]}];
 let activeBox=0;
 const curBox=()=>boxes[activeBox];
 const nextGridX=()=>Math.ceil(boxes.reduce((m,b)=>Math.max(m,(Number.isFinite(b.gx)?b.gx:0)+(Number.isFinite(b.nx)?b.nx:1)),0));
@@ -505,6 +566,7 @@ function syncSidebar(){
   const b=curBox();
   for(const k of BOX_NUM_IDS) $(k).value=Number.isFinite(b[k])?b[k]:'';
   $('edge').value=b.edge||'';
+  $('ru').value=b.ru||'mm';
   $('ltext').value=b.ltext||'';
   boxUI();
   panelUI();
@@ -514,6 +576,7 @@ function readBoxInputs(){
   const b=curBox();
   for(const k of BOX_NUM_IDS) b[k]=$(k).value===''?NaN:+$(k).value;
   b.edge=$('edge').value;
+  b.ru=$('ru').value;
   b.ltext=$('ltext').value;
 }
 
@@ -529,6 +592,8 @@ $('addBox').onclick=()=>{
     ltext:'',
     lh:Number.isFinite(last.lh)?last.lh:6,
     lw:Number.isFinite(last.lw)?last.lw:13,
+    rl:Number.isFinite(last.rl)?last.rl:0,
+    ru:last.ru||'mm',
     panels:[]
   });
   activeBox=boxes.length-1;
@@ -549,6 +614,8 @@ $('dupBox').onclick=()=>{
     ltext:src.ltext||'',
     lh:src.lh,
     lw:src.lw,
+    rl:src.rl,
+    ru:src.ru||'mm',
     panels:src.panels.map(q=>JSON.parse(JSON.stringify(q)))
   });
   activeBox=boxes.length-1;
@@ -640,7 +707,7 @@ function read(){
   const c={};
   for(const i of document.querySelectorAll('input[type=number][id]')) c[i.id]=i.value===''?NaN:+i.value;
   const u=$('unit').value==='in'?25.4:1;
-  c.pw=c.px*u;c.pd=c.py*u;
+  c.pw=c.px*u;c.pd=c.py*u;c.split=$('split').value;
   c.boxes=boxes;
   const b=curBox();
   Object.assign(c,b);
@@ -648,9 +715,14 @@ function read(){
 }
 function problems(c){
   const e=[];
-  const globals=['pw','pd','bed','bedh','P','H','W','E','G','F','C','T','k'];
+  const globals=['pw','pd','bed','bedh','P','H','W','E','G','F','C','T','k','splitAt'];
   if(globals.some(k=>!isFinite(c[k]))) return ['Fill in every field.'];
   if(c.pw<c.P-.01||c.pd<c.P-.01||c.pw>2000||c.pd>2000) e.push(`The plate must be between ${c.P} and 2000 mm each way.`);
+  if(c.split){
+    const n=grid(c.split==='x'?c.pw:c.pd,c.P).n;
+    if(n<2) e.push('The plate needs at least 2 cells that way to split it.');
+    else if(!Number.isInteger(c.splitAt)||c.splitAt<0||c.splitAt>=n) e.push(`Cells in first piece must be a whole number from 1 to ${n-1}, or 0 for half.`);
+  }
   if(c.bed<50||c.bedh<50) e.push('Bed size must be at least 50 mm each way.');
   if(c.T<=0||c.F<=0||c.C<=0||c.k<0||c.k>1||c.E<0||c.G<0) e.push('Thickness and finger targets must be above zero. Kerf is 0 to 1.');
   if(c.W<=0||c.W>=c.H) e.push('The pin must be narrower than the hole.');
@@ -661,7 +733,7 @@ function problems(c){
   c.boxes.forEach((b,bi)=>{
     const bp=c.boxes.length>1?`Box #${bi+1}: `:'';
     const bc={...c,...b};
-    if(['nx','ny','h','gx','gy','lh','lw'].some(k=>!isFinite(b[k]))){e.push(`${bp}Fill in every field.`);return;}
+    if(['nx','ny','h','gx','gy','lh','lw','rl'].some(k=>!isFinite(b[k]))){e.push(`${bp}Fill in every field.`);return;}
     if(['nx','ny'].some(k=>!Number.isInteger(b[k]*2)||b[k]<.5||b[k]>30)) e.push(`${bp}Width and depth must be from 0.5 to 30 cells, in halves.`);
     if(!Number.isInteger(b.gx*2)||!Number.isInteger(b.gy*2)) e.push(`${bp}Grid X and Y must be in whole or half cells (0.5 increments).`);
     // Ensure a 0.5-cell fractional offset is either applied to both axes or neither
@@ -673,6 +745,12 @@ function problems(c){
       if(b.lw<c.T+8||b.lw>Math.min(b.nx,b.ny)*c.P/2+10) e.push(`${bp}Label strip width must be from ${(c.T+8).toFixed(1)} to ${(Math.min(b.nx,b.ny)*c.P/2+10).toFixed(0)} mm.`);
       if(b.lh<2) e.push(`${bp}Text height must be at least 2 mm.`);
       if(b.h<2*c.T+8) e.push(`${bp}A labelled box needs a height of at least ${(2*c.T+8).toFixed(1)} mm.`);
+    }
+    if(b.rl<0) e.push(`${bp}Ruler length can't be negative.`);
+    else if(b.rl>0&&!b.edge) e.push(`${bp}The ruler is engraved on the label strip, so pick a label edge.`);
+    else if(b.rl>0){
+      const m=labelMetrics(bc);
+      if(!(m.k>0)||(m.text&&m.k*6<2)||m.ks*6<1.5) e.push(`${bp}The label and ruler don't fit on the strip. Shorten the text or ruler, or make the box wider.`);
     }
     const zs=b.panels.map(q=>q.z);
     b.panels.forEach((q,i)=>{
@@ -690,8 +768,8 @@ const mm=v=>+v.toFixed(2);
 const both=v=>`${mm(v)} mm (${(v/25.4).toFixed(2)} in)`;
 const inside=c=>({w:c.nx*c.P-c.G-2*c.T,d:c.ny*c.P-c.G-2*c.T,h:c.h-c.T});
 function plateText(c){
-  const x=grid(c.pw,c.P),y=grid(c.pd,c.P);
-  return `Plate ${mm(c.pw)} × ${mm(c.pd)} mm holds ${x.n} × ${y.n} cells. Border: ${mm(x.m)} mm left and right, ${mm(y.m)} mm front and back.`;
+  const x=grid(c.pw,c.P),y=grid(c.pd,c.P,true);
+  return `Plate ${mm(c.pw)} × ${mm(c.pd)} mm holds ${x.n} × ${y.n} cells. Holes start at the top left. Leftover border: ${mm(x.m)} mm on the right, ${mm(y.m)} mm along the bottom.`;
 }
 function render(){
   const c=read(),err=problems(c);
@@ -818,7 +896,7 @@ function show3d(c,preserveCamera=false){
 
   const T=c.T;
   const path=(P,pts)=>{pts.forEach((q,i)=>i?P.lineTo(q[0],q[1]):P.moveTo(q[0],q[1]));return P;};
-  const pl=plate(grid(c.pw,c.P),grid(c.pd,c.P),{...c,k:0}),mx=grid(c.pw,c.P).m,my=grid(c.pd,c.P).m;
+  const pl=plate(grid(c.pw,c.P),grid(c.pd,c.P,true),{...c,k:0}),mx=grid(c.pw,c.P).a,my=grid(c.pd,c.P,true).a;
   const pShape=path(new THREE.Shape(),pl[pl.length-1]);
   pShape.holes=pl.slice(0,-1).map(h=>path(new THREE.Path(),h));
   const pg=new THREE.ExtrudeGeometry(pShape,{depth:T,bevelEnabled:false});
@@ -831,6 +909,9 @@ function show3d(c,preserveCamera=false){
   peg.translate(-mx-c.G/2,-my-c.G/2,-T);
   pMesh.add(new THREE.LineSegments(peg,new THREE.LineBasicMaterial({color:0x3a2a18})));
   scene.add(pMesh);
+
+  // "FRONT" tag just outside the plate's front edge (y = 0 side, where the front walls sit)
+  const frontTag=label('FRONT');frontTag.position.set(-mx-c.G/2+c.pw/2,-my-c.G/2-22,0);scene.add(frontTag);
 
   c.boxes.forEach((b,idx)=>{
     const grp=buildBoxGroup(b,c,idx);
@@ -997,7 +1078,7 @@ document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{
   tab=b.dataset.t;sheet=0;document.querySelectorAll('[data-t]').forEach(x=>x.setAttribute('aria-pressed',x===b));render();
 });
 
-const globalFields=[...document.querySelectorAll('input[type=number][id],input[type=checkbox][id],select[id]')].filter(f=>!BOX_NUM_IDS.includes(f.id)&&f.id!=='edge');
+const globalFields=[...document.querySelectorAll('input[type=number][id],input[type=checkbox][id],select[id]')].filter(f=>!BOX_NUM_IDS.includes(f.id)&&f.id!=='edge'&&f.id!=='ru');
 for(const f of globalFields){
   if(f.id==='unit') continue;
   f.oninput=f.onchange=()=>{save();render();};
@@ -1006,6 +1087,12 @@ for(const k of BOX_NUM_IDS){
   $(k).oninput=()=>{readBoxInputs();if(k==='nx'||k==='ny') boxUI();save();render();};
 }
 $('edge').onchange=()=>{readBoxInputs();save();render();};
+// switching ruler units converts the length so the ruler stays the same size
+$('ru').onchange=()=>{
+  const old=curBox().ru||'mm',nu=$('ru').value;
+  if(old!==nu&&$('rl').value!=='') $('rl').value=old==='mm'?+(+$('rl').value/25.4).toFixed(4):+(+$('rl').value*25.4).toFixed(2);
+  readBoxInputs();save();render();
+};
 $('ltext').oninput=()=>{readBoxInputs();boxUI();save();render();};
 
 $('unit').onchange=()=>{
@@ -1020,14 +1107,14 @@ try{
   for(const f of globalFields) if(f.id in saved) f[f.type==='checkbox'?'checked':'value']=saved[f.id];
   if(Array.isArray(saved.boxes)&&saved.boxes.length){
     boxes=saved.boxes.map(({qty,...b})=>({
-      nx:1,ny:1,h:30,gx:0,gy:0,edge:'',ltext:'',lh:6,lw:13,...b,
+      nx:1,ny:1,h:30,gx:0,gy:0,edge:'',ltext:'',lh:6,lw:13,rl:0,ru:'mm',...b,
       panels:Array.isArray(b.panels)?b.panels.map(q=>'cols' in q?q:{...q,cols:q.n||0,rows:q.n?1:0}):[]
     }));
     activeBox=Math.min(saved.activeBox||0,boxes.length-1);
   }else if('nx' in saved||Array.isArray(saved.panels)){
     boxes=[{
       nx:+(saved.nx||1),ny:+(saved.ny||1),h:+(saved.h||30),
-      gx:0,gy:0,edge:saved.edge||'',ltext:saved.ltext||'',lh:+(saved.lh||6),lw:+(saved.lw||13),
+      gx:0,gy:0,edge:saved.edge||'',ltext:saved.ltext||'',lh:+(saved.lh||6),lw:+(saved.lw||13),rl:0,ru:'mm',
       panels:Array.isArray(saved.panels)?saved.panels.map(q=>'cols' in q?q:{...q,cols:q.n||0,rows:q.n?1:0}):[]
     }];
     activeBox=0;

@@ -80,6 +80,7 @@ button:disabled{opacity:.4;cursor:default}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .bar .go{margin-left:auto}
 #msg{color:var(--cut);font-weight:600}
+.sep{width:1px;align-self:stretch;background:var(--line,#c9cfc9);margin:0 4px}
 #info{color:var(--mute);font-variant-numeric:tabular-nums}
 #view{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:12px;flex:1}
 #view svg{overflow:visible;width:100%;height:auto;max-height:75vh}
@@ -105,6 +106,7 @@ button:disabled{opacity:.4;cursor:default}
 <button id="dupBox">Duplicate box</button>
 <button id="rmBox">Remove box</button>
 </div>
+
 <label>Width (cells)<input id="nx" type="number" min="0.5" step="0.5" value="1"></label>
 <div class="in" id="iw"></div>
 <label>Depth (cells)<input id="ny" type="number" min="0.5" step="0.5" value="1"></label>
@@ -161,6 +163,13 @@ button:disabled{opacity:.4;cursor:default}
 <button data-t="plate" aria-pressed="false">Baseplate</button>
 <button data-t="test" aria-pressed="false">Fit test</button>
 <button data-t="3d" aria-pressed="false">3D view</button>
+<span class="sep"></span>
+<button id="saveProj">Save project</button>
+<button id="openProj">Open project</button>
+<button id="saveBox">Save box</button>
+<button id="loadBox">Add box from file</button>
+<input type="file" id="projFile" accept=".json,application/json" hidden>
+<input type="file" id="boxFile" accept=".json,application/json" hidden>
 <button class="go" id="dl">Download SVG</button>
 </div>
 <div id="msg" role="alert"></div>
@@ -647,12 +656,22 @@ function panelUI(){
       <div data-art></div>`;
     const art=d.querySelector('[data-art]');
     if(q.art){
-      art.innerHTML=`<div class="in" style="text-align:left"></div>${num('sw','SVG width',0.5)}${num('ox','Shift right',0.5)}${num('oy','Shift back',0.5)}<button data-clear>Clear SVG</button>`;
+      art.innerHTML=`<div class="in" style="text-align:left"></div>${num('sw','SVG width',0.5)}<div class="in" data-size style="text-align:left"></div>${num('ox','Shift right',0.5)}${num('oy','Shift back',0.5)}<button data-center>Center</button> <button data-fit>Fit to panel</button> <button data-clear>Clear SVG</button>`;
       art.firstChild.textContent=q.name;
       art.querySelector('[data-clear]').onclick=()=>{q.art=null;changed();};
+      // Center puts the SVG in the middle of the free area (the panel minus the label strip), keeping its size
+      art.querySelector('[data-center]').onclick=()=>{q.ox=q.oy=0;changed();};
+      // Fit scales it up or down to the biggest size that leaves 2 mm clear all round, and centres it
+      art.querySelector('[data-fit]').onclick=()=>{
+        const u=usable(read());
+        q.sw=+Math.min(u.x1-u.x0-4,(u.y1-u.y0-4)*q.art.w/q.art.h).toFixed(1);q.ox=q.oy=0;changed();
+      };
     }
     d.querySelector('[data-rm]').onclick=()=>{panels.splice(i,1);changed();};
-    d.querySelectorAll('input[data-k]').forEach(x=>x.oninput=()=>{q[x.dataset.k]=x.value===''?NaN:+x.value;save();render();});
+    // size readout under the SVG width field: the height follows from the width, keeping the proportions
+    const size=()=>{const el=d.querySelector('[data-size]');if(el&&q.art) el.textContent=`Height: ${(q.sw*q.art.h/q.art.w).toFixed(1)} mm`;};
+    size();
+    d.querySelectorAll('input[data-k]').forEach(x=>x.oninput=()=>{q[x.dataset.k]=x.value===''?NaN:+x.value;size();save();render();});
     d.querySelector('input[type=file]').onchange=async e=>{
       const f=e.target.files[0];if(!f) return;
       try{
@@ -1101,33 +1120,75 @@ $('unit').onchange=()=>{
   save();render();
 };
 
-// remember settings in this browser
-try{
-  const saved=JSON.parse(localStorage.getItem('gridbox'))||{};
+// A box from a file or from the browser save: fill in anything missing, upgrade old panel shapes
+const normBox=({qty,...b})=>({
+  nx:1,ny:1,h:30,gx:0,gy:0,edge:'',ltext:'',lh:6,lw:13,rl:0,ru:'mm',...b,
+  panels:Array.isArray(b.panels)?b.panels.map(q=>'cols' in q?q:{...q,cols:q.n||0,rows:q.n?1:0}):[]
+});
+function applyState(saved){
   for(const f of globalFields) if(f.id in saved) f[f.type==='checkbox'?'checked':'value']=saved[f.id];
   if(Array.isArray(saved.boxes)&&saved.boxes.length){
-    boxes=saved.boxes.map(({qty,...b})=>({
-      nx:1,ny:1,h:30,gx:0,gy:0,edge:'',ltext:'',lh:6,lw:13,rl:0,ru:'mm',...b,
-      panels:Array.isArray(b.panels)?b.panels.map(q=>'cols' in q?q:{...q,cols:q.n||0,rows:q.n?1:0}):[]
-    }));
+    boxes=saved.boxes.map(normBox);
     activeBox=Math.min(saved.activeBox||0,boxes.length-1);
   }else if('nx' in saved||Array.isArray(saved.panels)){
-    boxes=[{
+    boxes=[normBox({
       nx:+(saved.nx||1),ny:+(saved.ny||1),h:+(saved.h||30),
-      gx:0,gy:0,edge:saved.edge||'',ltext:saved.ltext||'',lh:+(saved.lh||6),lw:+(saved.lw||13),rl:0,ru:'mm',
-      panels:Array.isArray(saved.panels)?saved.panels.map(q=>'cols' in q?q:{...q,cols:q.n||0,rows:q.n?1:0}):[]
-    }];
+      edge:saved.edge||'',ltext:saved.ltext||'',lh:+(saved.lh||6),lw:+(saved.lw||13),
+      panels:saved.panels
+    })];
     activeBox=0;
   }
-}catch(e){}
+}
+const getState=()=>({
+  ...Object.fromEntries(globalFields.map(f=>[f.id,f.type==='checkbox'?f.checked:f.value])),
+  boxes,
+  activeBox
+});
+// remember settings in this browser
+try{applyState(JSON.parse(localStorage.getItem('gridbox'))||{});}catch(e){}
 function save(){
   try{
-    localStorage.setItem('gridbox',JSON.stringify({
-      ...Object.fromEntries(globalFields.map(f=>[f.id,f.type==='checkbox'?f.checked:f.value])),
-      boxes,
-      activeBox
-    }));
+    localStorage.setItem('gridbox',JSON.stringify(getState()));
   }catch(e){}
 }
+
+// ---- save and open files (JSON) ----
+// Project file: every box, plus the baseplate, material and fit settings. Box file: one box, with its panels.
+function download(name,obj){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(obj,null,1)],{type:'application/json'}));
+  a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+const fileSafe=t=>(String(t||'').trim().replace(/[^A-Za-z0-9 ._-]/g,'').replace(/\s+/g,'_'))||'';
+$('saveProj').onclick=()=>download('gridbox_project.gridbox.json',{format:'gridbox-project',version:1,...getState()});
+$('saveBox').onclick=()=>{
+  const b=curBox();
+  download(`${fileSafe(b.ltext)||`box_${b.nx}x${b.ny}x${b.h}`}.gridbox.json`,{format:'gridbox-box',version:1,box:b});
+};
+// read a chosen file as JSON and check it is the kind we expect
+async function readJSON(input,kind){
+  const f=input.files[0];input.value='';if(!f) return null;
+  try{
+    const d=JSON.parse(await f.text());
+    if(d.format===kind) return d;
+    if(d.format==='gridbox-project'||d.format==='gridbox-box') throw new Error(kind==='gridbox-box'?'That is a project file. Use Open project for it.':'That is a single box file. Use Add box from file for it.');
+    throw new Error('That is not a Gridbox file.');
+  }catch(err){$('msg').textContent=err instanceof SyntaxError?'That file is not readable JSON.':err.message;return null;}
+}
+$('openProj').onclick=()=>$('projFile').click();
+$('loadBox').onclick=()=>$('boxFile').click();
+$('projFile').onchange=async()=>{
+  const d=await readJSON($('projFile'),'gridbox-project');if(!d) return;
+  if(!Array.isArray(d.boxes)||!d.boxes.length){$('msg').textContent='That project file has no boxes.';return;}
+  if(!confirm('Open this project? It replaces everything on screen. Save the current one first if you want to keep it.')) return;
+  applyState(d);syncSidebar();save();render();
+};
+$('boxFile').onchange=async()=>{
+  const d=await readJSON($('boxFile'),'gridbox-box');if(!d) return;
+  if(!d.box||typeof d.box!=='object'){$('msg').textContent='That box file is empty.';return;}
+  boxes.push({...normBox(d.box),gx:nextGridX(),gy:0});
+  activeBox=boxes.length-1;syncSidebar();save();render();
+};
+
 syncSidebar();render();
 </script></body></html>
